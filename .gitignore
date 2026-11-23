@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.env
+traces.jsonl
+eval_traces.jsonl
+mcp_traces.jsonl
+test_traces.jsonl
+bench_traces.jsonl
+bench_results.json
+evals/eval_results.json
