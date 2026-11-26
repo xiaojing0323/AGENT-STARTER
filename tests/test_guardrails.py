@@ -52,6 +52,30 @@ def test_unknown_args_rejected():
         validate_tool_args("query_sql", {"sql": "SELECT 1", "extra": 1}, TOOL_SCHEMAS)
 
 
+@pytest.mark.parametrize(
+    "name,args",
+    [
+        ("query_sql", {"sql": 123}),
+        ("query_sql", {}),
+        ("query_sql", {"sql": "SELECT 1", "extra": 1}),
+        ("save_chart", {"path": "x.png", "spec": []}),
+        ("describe_table", {"unexpected": True}),
+    ],
+)
+def test_malformed_tool_args_rejected(name, args):
+    with pytest.raises(GuardrailViolation):
+        validate_tool_args(name, args, TOOL_SCHEMAS)
+
+
+def test_tool_schemas_generated_from_models():
+    names = {s["name"] for s in TOOL_SCHEMAS}
+    assert names == {"query_sql", "describe_table", "save_chart"}
+    sql_schema = next(s for s in TOOL_SCHEMAS if s["name"] == "query_sql")["parameters"]
+    assert sql_schema["required"] == ["sql"]
+    assert sql_schema["additionalProperties"] is False
+    assert sql_schema["properties"]["sql"]["type"] == "string"
+
+
 def test_write_requires_approval():
     executor = ToolExecutor()
     result = executor.execute(

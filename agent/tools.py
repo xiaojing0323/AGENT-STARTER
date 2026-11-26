@@ -5,53 +5,31 @@
 2. 只读工具走白名单；写操作必须人工审批。
 3. 所有调用带幂等键，重复执行返回首次结果。
 
-注意：这里的 SQLite 内存库和 save_chart stub 是教学用途，不是真沙箱。
-TODO(关卡 6): 把 run_python 类工具放进独立进程 + 资源限制 + 路径白名单。
+关卡 6：save_chart 走路径白名单；run_python 默认关闭，启用后只在独立子进程执行。
+SQLite 内存库与沙箱都是教学级实现，不是生产容器隔离。
 """
 from __future__ import annotations
 
 import json
 import sqlite3
 import time
+from pathlib import Path
 from typing import Any
 
 from .config import settings
 from .guardrails import GuardrailViolation, validate_sql_readonly, validate_tool_args
+from .sandbox import (
+    SandboxViolation,
+    output_base,
+    render_chart,
+    resolve_whitelisted_path,
+    run_python_sandboxed,
+)
+from .tool_args import build_tool_schemas
 
-TOOL_SCHEMAS: list[dict[str, Any]] = [
-    {
-        "name": "query_sql",
-        "description": "对 sales 表执行只读 SQL 查询，返回 JSON 行。仅允许 SELECT。",
-        "parameters": {
-            "type": "object",
-            "properties": {
-                "sql": {"type": "string", "description": "只读 SELECT 语句"}
-            },
-            "required": ["sql"],
-            "additionalProperties": False,
-        },
-    },
-    {
-        "name": "describe_table",
-        "description": "查看 sales 表的列名与行数，用于生成 SQL 前确认 schema。",
-        "parameters": {"type": "object", "properties": {}, "additionalProperties": False},
-    },
-    {
-        "name": "save_chart",
-        "description": "把图表配置写入本地文件。写操作，需要人工审批。",
-        "parameters": {
-            "type": "object",
-            "properties": {
-                "path": {"type": "string"},
-                "spec": {"type": "object"},
-            },
-            "required": ["path", "spec"],
-            "additionalProperties": False,
-        },
-    },
-]
+TOOL_SCHEMAS: list[dict[str, Any]] = build_tool_schemas()
 
-WRITE_TOOLS = {"save_chart"}
+WRITE_TOOLS = {"save_chart", "run_python"}
 
 _DEMO_ROWS = [
     ("2026-01", "华东", "A产品", 120000),
@@ -64,7 +42,8 @@ _DEMO_ROWS = [
 
 
 class ToolExecutor:
-    def __init__(self) -> None:
+    def __init__(self, output_dir: str | Path | None = None) -> None:
+        self.output_dir = output_dir
         self._conn = sqlite3.connect(":memory:", check_same_thread=False)
         self._conn.execute(
             "CREATE TABLE sales (month TEXT, region TEXT, product TEXT, amount INTEGER)"
@@ -83,7 +62,8 @@ class ToolExecutor:
         idempotency_key: str | None = None,
     ) -> dict[str, Any]:
         started = time.perf_counter()
-        validate_tool_args(name, args, TOOL_SCHEMAS)
+        # 动态取 schema：ENABLE_RUN_PYTHON 开关在进程启动后变化也能立即生效。
+        validate_tool_args(name, args, build_tool_schemas())
 
         if name in WRITE_TOOLS and settings.require_approval_for_writes and not approved:
             trace.span("approval_required", tool=name, args=args)
@@ -93,7 +73,11 @@ class ToolExecutor:
         if key in self._seen:
             result = {**self._seen[key], "cached": True}
         else:
-            result = self._dispatch(name, args)
+            try:
+                result = self._dispatch(name, args)
+            except SandboxViolation as exc:
+                trace.span("sandbox_violation", tool=name, reason=str(exc))
+                raise
             self._seen[key] = result
 
         latency_ms = round((time.perf_counter() - started) * 1000, 2)
@@ -126,8 +110,20 @@ class ToolExecutor:
                 return {"status": "OK", "columns": cols, "row_count": count}
 
             if name == "save_chart":
-                # TODO(关卡 6): 校验路径白名单，真正渲染图表并落盘。
-                return {"status": "OK", "written": args["path"], "note": "stub"}
+                target = resolve_whitelisted_path(args["path"], self.output_dir)
+                content = render_chart(args["spec"], target.suffix)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(content, encoding="utf-8")
+                base = output_base(self.output_dir)
+                return {"status": "OK", "written": target.relative_to(base).as_posix(),
+                        "bytes": len(content.encode("utf-8")), "sandbox": "path_whitelist"}
+
+            if name == "run_python":
+                if not settings.enable_run_python:
+                    raise SandboxViolation("run_python 未启用（设置 ENABLE_RUN_PYTHON=true）")
+                return run_python_sandboxed(
+                    args["code"], timeout_s=args.get("timeout_s"), output_dir=self.output_dir
+                )
 
             return {"status": "ERROR", "error": f"unknown tool: {name}"}
         except GuardrailViolation:

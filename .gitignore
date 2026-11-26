@@ -9,4 +9,7 @@ mcp_traces.jsonl
 test_traces.jsonl
 bench_traces.jsonl
 bench_results.json
-evals/eval_results.json
+evals/eval_results*.json
+面试.md
+llm_local/
+video_api_demo/

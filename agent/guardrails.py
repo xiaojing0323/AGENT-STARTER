@@ -8,6 +8,10 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
+from pydantic import ValidationError
+
+from .tool_args import TOOL_ARGS_MODELS
+
 
 class GuardrailViolation(Exception):
     pass
@@ -40,23 +44,23 @@ def validate_sql_readonly(sql: str) -> None:
 
 
 def validate_tool_args(name: str, args: object, schemas: list[dict]) -> None:
+    """用工具入参的 Pydantic 模型严格校验；schemas 仅用于确认工具已注册。"""
     schema = next((s for s in schemas if s["name"] == name), None)
     if schema is None:
         raise GuardrailViolation(f"未注册的工具: {name}")
     if not isinstance(args, dict):
         raise GuardrailViolation("工具参数必须是对象")
 
-    spec = schema["parameters"]
-    for key in spec.get("required", []):
-        if key not in args:
-            raise GuardrailViolation(f"缺少必填参数: {key}")
-    if spec.get("additionalProperties") is False:
-        extra = set(args) - set(spec.get("properties", {}))
-        if extra:
-            raise GuardrailViolation(f"未声明的参数: {sorted(extra)}")
-
-    # TODO(关卡 5): 按 JSON Schema 的 type 逐字段严格校验，
-    # 并改用 Pydantic model 定义工具入参，记录一次「模型传错参数被拦下」的真实案例。
+    model = TOOL_ARGS_MODELS.get(name)
+    if model is None:
+        raise GuardrailViolation(f"未注册的工具入参模型: {name}")
+    try:
+        model.model_validate(args)
+    except ValidationError as exc:
+        details = "; ".join(
+            f"{'.'.join(str(p) for p in err['loc'])}: {err['msg']}" for err in exc.errors()
+        )
+        raise GuardrailViolation(f"工具参数校验失败: {details}") from exc
 
 
 def detect_prompt_injection(text: str) -> bool:

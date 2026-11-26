@@ -12,6 +12,8 @@ except ImportError:
 @dataclass(frozen=True)
 class Settings:
     llm_mode: str = os.getenv("LLM_MODE", "mock")
+    # 关卡 3：强制 mock 走某条轨迹（如 retry / write / step_exhaustion），空串为按问题自动路由。
+    mock_trajectory: str = os.getenv("MOCK_TRAJECTORY", "").strip()
     model: str = os.getenv("LLM_MODEL", "deepseek-chat")
     base_url: str = os.getenv("LLM_BASE_URL", "https://api.deepseek.com")
     api_key: str = os.getenv("LLM_API_KEY", "")
@@ -20,6 +22,12 @@ class Settings:
     token_budget: int = int(os.getenv("TOKEN_BUDGET", "12000"))
     tool_timeout_s: float = float(os.getenv("TOOL_TIMEOUT_S", "5"))
     require_approval_for_writes: bool = True
+    # 关卡 6 沙箱：图表只允许写进这个目录；代码执行默认关闭，需显式开启。
+    chart_output_dir: str = os.getenv("CHART_OUTPUT_DIR", "artifacts/charts")
+    enable_run_python: bool = os.getenv("ENABLE_RUN_PYTHON", "false").lower() in {"1", "true", "yes"}
+    python_timeout_s: float = float(os.getenv("PYTHON_TIMEOUT_S", "2"))
+    python_cpu_seconds: int = int(os.getenv("PYTHON_CPU_SECONDS", "1"))
+    python_memory_mb: int = int(os.getenv("PYTHON_MEMORY_MB", "128"))
     trace_path: str = os.getenv("TRACE_PATH", "traces.jsonl")
 
 

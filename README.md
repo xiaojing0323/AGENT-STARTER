@@ -56,8 +56,10 @@ agent-starter/
 ├── DEPLOYMENT.md            部署与成本评估报告模板（中小厂必交）
 ├── agent/
 │   ├── config.py            预算与开关（确定性边界集中处）
+│   ├── tool_args.py         工具入参 Pydantic 模型：生成 schema + 应用层严格校验
 │   ├── llm.py               模型适配层 + mock 回放
 │   ├── tools.py             工具 schema、执行器、SQL 白名单、幂等
+│   ├── sandbox.py           工具沙箱：路径白名单 + 独立子进程（关卡 6）
 │   ├── guardrails.py        参数校验、注入检测、步数/token 预算
 │   ├── trace.py             JSONL span 记录（待迁 Langfuse）
 │   ├── loop.py              手写 Agent 循环
@@ -66,7 +68,9 @@ agent-starter/
 ├── evals/
 │   ├── golden_set.jsonl     10 条轨迹评测用例
 │   └── run_eval.py          任务成功率 / 工具准确率 / 审批正确率
-├── tests/test_guardrails.py 护栏回归测试
+├── tests/
+│   ├── test_guardrails.py   护栏回归测试
+│   └── test_sandbox.py      工具沙箱测试：路径白名单 / 审批副作用 / 子进程隔离
 ├── mcp_server.py            把工具集暴露为 MCP Server
 ├── requirements.txt
 ├── .env.example
@@ -88,6 +92,45 @@ Agent 循环 / LangGraph 状态图
    ↓ 每一步写 trace span
 结果回灌为 observation → 继续循环 / 生成答案
 ```
+
+## 关卡 3 · mock 多轨迹（已实现）
+
+`agent/llm.py` 的 `MockLLM` 从固定回复改成可配置回放脚本：按 messages 里已有的
+tool observation 数量推进，按用户问题关键词路由，或在 `MOCK_TRAJECTORY` 中强制指定：
+`region`、`retry`（工具报错 → 重试 → 成功）、`write`（写操作审批）、`schema`、`filter`、
+`ratio`、`abstain`、`path_traversal`、`idempotency`、`step_exhaustion`。
+也可以用 `MockLLM(script=MockTrajectory(...))` 注入自定义脚本。
+
+```bash
+python evals/run_eval.py                     # mock 模式跑完 10 条用例
+pytest -q tests/test_mock_llm.py             # 重试 / 审批 / 步数耗尽回归
+$env:MOCK_TRAJECTORY="step_exhaustion"; $env:MAX_STEPS="3"; python demo.py "一直查询"
+```
+
+实测：10/10 任务成功、工具选择 1.0、审批正确率 1.0、注入拦截 1.0、平均 1.9 步；
+全套测试 37 passed。基线测试假设 `ENABLE_RUN_PYTHON=false`，若本地 `.env` 打开了该开关，
+两条沙箱默认配置用例需要先关掉再跑。
+
+面试要点：失败不直接抛异常，而是转成 observation 回灌让模型自纠；
+mock 全绿只证明链路与护栏正确，不代表真实模型的工具选择能力。
+
+## 关卡 6 · 工具沙箱（已实现）
+
+写操作默认不产生真实副作用：`save_chart` / `run_python` 都先返回 `NEEDS_APPROVAL`，审批通过后才执行。
+
+| 防护 | 实现 | 验证 |
+| --- | --- | --- |
+| 路径白名单 | 仅允许写入 `artifacts/charts`（`CHART_OUTPUT_DIR` 可改），相对路径、`.json` / `.svg` 后缀；`resolve()` 后二次校验，拒绝 `..`、绝对路径、盘符与符号链接逃逸 | `pytest -q tests/test_sandbox.py` |
+| 输出转义 | SVG 的标题与标签走 `html.escape`，模型输出不会被当成可执行标记 | 同上 |
+| 代码隔离 | `run_python` 默认关闭（`ENABLE_RUN_PYTHON=true` 才暴露给模型），仍须审批；`sys.executable -I -c` 独立子进程、最小环境变量（不带 `LLM_API_KEY`）、超时不超过 `PYTHON_TIMEOUT_S`（默认 2s） | 同上 |
+| 资源限制 | POSIX 下 `RLIMIT_CPU` / `RLIMIT_AS` / `RLIMIT_FSIZE`；Windows 只有新进程组 + 超时 | 平台差异见下文 |
+
+```bash
+pytest -q tests/test_sandbox.py   # 路径穿越 / 审批副作用 / 子进程隔离
+```
+
+**边界要如实讲**：这是教学级沙箱，不是生产隔离。Windows 没有 `RLIMIT`，强隔离要靠容器 / Job Object；
+`preexec_fn` 在多线程服务里也不推荐直接使用。生产还需要 seccomp、独立低权限账号、审计日志与配额。
 
 ## 关卡索引
 
@@ -163,10 +206,10 @@ Agent 循环 / LangGraph 状态图
 
 ## 安全边界（务必如实说明）
 
-`query_sql` 的白名单、注入正则、`save_chart` stub 都是**教学级实现**，不是生产沙箱。
-面试时主动说清「这是分层防御的第一层，生产还需要独立进程/容器隔离、
-最小权限凭据、输出校验、审计日志与不可逆动作人工确认」，反而是加分项。
-不要把这个骨架描述成生产系统。
+`query_sql` 白名单、注入正则、`agent/sandbox.py` 的路径白名单与子进程隔离都是**教学级实现**，不是生产沙箱。
+关卡 6 已把 `save_chart` stub 换成真实落盘 + 白名单校验，`run_python` 也只在隔离子进程执行；
+但生产仍需要容器 / 独立低权限账号、最小权限凭据、审计日志与不可逆动作人工确认。
+面试时主动讲清这一层边界反而是加分项，不要把这个骨架描述成生产系统。
 
 ## 与原手册的关系
 

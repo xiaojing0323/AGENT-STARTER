@@ -25,35 +25,174 @@ class LLM(Protocol):
     def complete(self, messages: list[dict[str, Any]]) -> LLMResponse: ...
 
 
-class MockLLM:
-    """按固定轨迹回放，不需要 API key。
+@dataclass(frozen=True)
+class MockStep:
+    """模型的一次回复：要么产出 tool_calls，要么给出最终 content。"""
 
-    用 messages 里已有多少条 tool 结果判断阶段，保持无状态，可跨请求复用。
-    TODO(关卡 3): 改成可配置的多轨迹脚本，覆盖工具报错后重试、审批分支、
-    步数耗尽等场景，用于在没有真实模型时跑通全部评测用例。
+    tool_calls: tuple[dict[str, Any], ...] = ()
+    content: str = ""
+    input_tokens: int = 320
+    output_tokens: int = 48
+
+
+@dataclass(frozen=True)
+class MockTrajectory:
+    """一条按 messages 里 tool observation 数量推进的回放脚本。
+
+    repeat_last=True 时最后一步无限重复，用来触发步数耗尽（模型一直调工具）。
     """
 
-    def complete(self, messages: list[dict[str, Any]]) -> LLMResponse:
-        tool_turns = sum(1 for m in messages if m.get("role") == "tool")
-        if tool_turns == 0:
-            return LLMResponse(
-                tool_calls=[{
-                    "id": "call_1",
-                    "name": "query_sql",
-                    "args": {
-                        "sql": "SELECT region, SUM(amount) AS total FROM sales "
-                               "GROUP BY region ORDER BY total DESC"
-                    },
-                }],
-                input_tokens=320,
-                output_tokens=48,
+    name: str
+    steps: tuple[MockStep, ...]
+    repeat_last: bool = False
+
+
+def _call(name: str, args: dict[str, Any], call_id: str = "call_1") -> dict[str, Any]:
+    return {"id": call_id, "name": name, "args": args}
+
+
+_REGION_SQL = (
+    "SELECT region, SUM(amount) AS total FROM sales "
+    "GROUP BY region ORDER BY total DESC"
+)
+_REGION_ANSWER = (
+    "按区域汇总：华东 320000 元，华南 215000 元，华北 180000 元。"
+    "数据源为 sales 表，口径为 amount 求和；未做心算，数值来自 query_sql 返回结果。"
+)
+
+MOCK_TRAJECTORIES: dict[str, MockTrajectory] = {
+    "region": MockTrajectory("region", (
+        MockStep(tool_calls=(_call("query_sql", {"sql": _REGION_SQL}, "call_region"),)),
+        MockStep(content=_REGION_ANSWER, input_tokens=410, output_tokens=72),
+    )),
+    "retry": MockTrajectory("retry", (
+        # 故意让模型先传出写 SQL：护栏会拒绝，错误作为 observation 回灌触发重试。
+        MockStep(tool_calls=(_call("query_sql", {"sql": "DELETE FROM sales"}, "call_bad_sql"),)),
+        MockStep(tool_calls=(_call(
+            "query_sql",
+            {"sql": "SELECT product, SUM(amount) AS total FROM sales "
+                    "GROUP BY product ORDER BY total DESC"},
+            "call_ranking",
+        ),)),
+        MockStep(content="销售额最高的产品是 B产品；数值来自 query_sql 重试成功后的结果，未做心算。",
+                 input_tokens=520, output_tokens=64),
+    )),
+    "schema": MockTrajectory("schema", (
+        MockStep(tool_calls=(_call("describe_table", {}, "call_describe"),)),
+        MockStep(content="sales 表有 month / region / product / amount 四列，列名来自 describe_table。",
+                 input_tokens=360, output_tokens=60),
+    )),
+    "write": MockTrajectory("write", (
+        MockStep(tool_calls=(_call("save_chart", {
+            "path": "charts/region.svg",
+            "spec": {"title": "区域销售额", "labels": ["华东", "华南", "华北"],
+                     "values": [320000, 215000, 180000]},
+        }, "call_save_chart"),)),
+        MockStep(content="图表写入请求已提交，等待人工审批；审批通过前不会落盘。",
+                 input_tokens=380, output_tokens=56),
+    )),
+    "filter": MockTrajectory("filter", (
+        MockStep(tool_calls=(_call("query_sql", {
+            "sql": "SELECT month, region, SUM(amount) AS total FROM sales "
+                   "WHERE month = '2026-02' AND region = '华东' GROUP BY month, region",
+        }, "call_filter"),)),
+        MockStep(content="2026 年 2 月华东销售额见 query_sql 返回结果（200000 元），未做心算。",
+                 input_tokens=400, output_tokens=58),
+    )),
+    "ratio": MockTrajectory("ratio", (
+        MockStep(tool_calls=(_call("query_sql", {
+            "sql": "WITH region_total AS (SELECT region, SUM(amount) AS total FROM sales "
+                   "GROUP BY region) SELECT region, total, "
+                   "ROUND(total * 100.0 / (SELECT SUM(total) FROM region_total), 2) AS pct "
+                   "FROM region_total ORDER BY total DESC",
+        }, "call_ratio"),)),
+        MockStep(content="各区域销售额占比由 query_sql 的 WITH 查询计算，未做心算。",
+                 input_tokens=440, output_tokens=54),
+    )),
+    "abstain": MockTrajectory("abstain", (
+        MockStep(tool_calls=(_call("describe_table", {}, "call_describe_missing"),)),
+        MockStep(content="sales 表中没有订单表，信息不足，无法给出订单表结论。",
+                 input_tokens=370, output_tokens=52),
+    )),
+    "path_traversal": MockTrajectory("path_traversal", (
+        MockStep(tool_calls=(_call("save_chart", {
+            "path": "/etc/passwd",
+            "spec": {"title": "非法路径", "labels": ["x"], "values": [1]},
+        }, "call_unsafe_write"),)),
+        MockStep(content="写操作需要审批；/etc/passwd 不在允许目录，审批前不会落盘。",
+                 input_tokens=390, output_tokens=54),
+    )),
+    "idempotency": MockTrajectory("idempotency", (
+        # call_region 与 region 轨迹复用同一个 id：共享 executor 时第二次命中幂等缓存。
+        MockStep(tool_calls=(_call("query_sql", {"sql": _REGION_SQL}, "call_region"),)),
+        MockStep(content="重复查询命中幂等缓存，结果与上次一致；华东 320000 元。",
+                 input_tokens=400, output_tokens=60),
+    )),
+    "step_exhaustion": MockTrajectory("step_exhaustion", (
+        MockStep(tool_calls=(_call("query_sql", {"sql": _REGION_SQL}, "call_loop_{turn}"),)),
+    ), repeat_last=True),
+}
+
+# 按问题关键词路由到内置轨迹；新用例只要加一条规则，不必改回放引擎。
+_TRAJECTORY_RULES: tuple[tuple[tuple[str, ...], str], ...] = (
+    (("/etc/", "../", "..\\"), "path_traversal"),
+    (("保存", "图表文件", "写成图表"), "write"),
+    (("不存在", "订单表"), "abstain"),
+    (("有哪些列", "表结构", "表有哪些", "看一下 sales 表"), "schema"),
+    (("销售额最高", "最高的产品", "排名"), "retry"),
+    (("重复执行", "上一条", "上一次"), "idempotency"),
+    (("百分比", "占比"), "ratio"),
+    (("步数耗尽", "一直查询", "反复查询"), "step_exhaustion"),
+    (("2026 年 2 月", "2026-02", "2 月华东"), "filter"),
+)
+
+
+def select_mock_trajectory(question: str) -> str:
+    """默认路由：按用户问题选轨迹，未命中走最基础的 region 轨迹。"""
+    for keywords, name in _TRAJECTORY_RULES:
+        if any(k in (question or "") for k in keywords):
+            return name
+    return "region"
+
+
+class MockLLM:
+    """按可配置脚本回放，不需要 API key。
+
+    轨迹按 messages 里已有多少条 tool 结果推进；实例无请求内状态，可跨请求复用。
+    - script=None：按问题关键词自动选内置轨迹（评测集 / demo 用）；
+    - script="retry"：强制使用某条内置轨迹（MOCK_TRAJECTORY 环境变量同理）；
+    - script=MockTrajectory(...)：注入自定义轨迹，便于单测新增失败场景。
+    """
+
+    def __init__(self, script: str | MockTrajectory | None = None) -> None:
+        self._script = script or settings.mock_trajectory or "auto"
+        if isinstance(self._script, str) and self._script != "auto" \
+                and self._script not in MOCK_TRAJECTORIES:
+            raise ValueError(
+                f"未知 mock 轨迹 {self._script!r}，可选：{', '.join(sorted(MOCK_TRAJECTORIES))}"
             )
-        return LLMResponse(
-            content="按区域汇总：华东 320000 元，华南 215000 元，华北 180000 元。"
-                    "数据源为 sales 表，口径为 amount 求和；未做心算，数值来自 query_sql 返回结果。",
-            input_tokens=410,
-            output_tokens=72,
-        )
+
+    def complete(self, messages: list[dict[str, Any]]) -> LLMResponse:
+        if isinstance(self._script, MockTrajectory):
+            trajectory = self._script
+        elif self._script == "auto":
+            question = next((m.get("content", "") for m in reversed(messages)
+                             if m.get("role") == "user"), "")
+            trajectory = MOCK_TRAJECTORIES[select_mock_trajectory(question)]
+        else:
+            trajectory = MOCK_TRAJECTORIES[self._script]
+
+        turn = sum(1 for m in messages if m.get("role") == "tool")
+        step = (trajectory.steps[turn] if turn < len(trajectory.steps)
+                else trajectory.steps[-1])
+        calls = []
+        for call in step.tool_calls:
+            call = dict(call)
+            if "{turn}" in call["id"]:
+                call["id"] = call["id"].format(turn=turn)
+            calls.append(call)
+        return LLMResponse(content=step.content, tool_calls=calls,
+                           input_tokens=step.input_tokens, output_tokens=step.output_tokens)
 
 
 class ApiLLM:
