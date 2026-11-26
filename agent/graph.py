@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import operator
+import time
 from typing import Annotated, Any, TypedDict
 
 from langgraph.graph import END, START, StateGraph
@@ -26,7 +27,9 @@ class State(TypedDict):
 
 def build_graph(llm, executor, trace: Trace):
     def call_model(state: State) -> dict[str, Any]:
+        started = time.perf_counter()
         resp = llm.complete(state["messages"])
+        llm_latency_ms = round((time.perf_counter() - started) * 1000, 2)
         if resp.tool_calls:
             msg = {
                 "role": "assistant",
@@ -47,7 +50,8 @@ def build_graph(llm, executor, trace: Trace):
             msg = {"role": "assistant", "content": resp.content}
         trace.span("llm", impl="graph", input_tokens=resp.input_tokens,
                    output_tokens=resp.output_tokens,
-                   tool_calls=[c["name"] for c in resp.tool_calls])
+                   tool_calls=[c["name"] for c in resp.tool_calls],
+                   latency_ms=llm_latency_ms)
         return {
             "messages": [msg],
             "steps": state["steps"] + 1,
@@ -96,10 +100,11 @@ def run_agent_graph(question: str, llm, executor, trace: Trace | None = None):
     trace = trace or Trace()
     # 护栏必须与手写 loop 一致：切换实现不能悄悄少一层防护。
     if detect_prompt_injection(question):
-        trace.span("guardrail", event="prompt_injection_blocked")
+        trace.span("guardrail", event="prompt_injection_blocked", blocked=True)
         return {"answer": "请求中包含疑似注入指令，已拒绝执行。",
                 "blocked": True, "tool_events": [], "steps": 0,
                 "tokens": 0, **trace.summary()}
+    trace.span("guardrail", event="prompt_injection_check", blocked=False)
     trace.span("run_start", question=question, impl="graph")
     graph = build_graph(llm, executor, trace)
     initial: State = {
@@ -115,7 +120,7 @@ def run_agent_graph(question: str, llm, executor, trace: Trace | None = None):
     # TODO(关卡 10): 增加 plan 节点，实现 Plan-and-Execute，
     # 并在同一 golden set 上与 ReAct 做任务成功率 / 平均步数对比。
     answer = final["messages"][-1].get("content", "")
-    trace.span("final", answer=answer)
+    trace.span("final", answer=answer, latency_ms=trace.elapsed_ms())
     return {
         "answer": answer,
         "tool_events": final["tool_events"],

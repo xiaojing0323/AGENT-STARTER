@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import json
+import time
 from typing import Any
 
 from .config import settings
@@ -48,20 +49,25 @@ def run_agent(question: str, llm, executor, trace: Trace | None = None,
     ]
 
     if detect_prompt_injection(question):
-        trace.span("guardrail", event="prompt_injection_blocked")
+        trace.span("guardrail", event="prompt_injection_blocked", blocked=True)
         return {"answer": "请求中包含疑似注入指令，已拒绝执行。",
                 "blocked": True, "tool_events": [], "steps": 0, **trace.summary()}
+    # 通过也要留 span：一次请求才能同时看到 guardrail / llm / tool / final 四类。
+    trace.span("guardrail", event="prompt_injection_check", blocked=False)
 
     tool_events: list[dict[str, Any]] = []
     trace.span("run_start", question=question, impl="loop")
 
     for _ in range(settings.max_steps + 1):
+        started = time.perf_counter()
         try:
             resp = llm.complete(messages)
         except Exception as exc:
-            trace.span("llm_error", error=str(exc))
+            trace.span("llm_error", error=str(exc),
+                       latency_ms=round((time.perf_counter() - started) * 1000, 2))
             return {"answer": f"模型调用失败：{exc}", "error": True,
                     "tool_events": tool_events, **trace.summary()}
+        llm_latency_ms = round((time.perf_counter() - started) * 1000, 2)
 
         try:
             budget.consume(resp.input_tokens, resp.output_tokens,
@@ -73,10 +79,11 @@ def run_agent(question: str, llm, executor, trace: Trace | None = None,
 
         trace.span("llm", input_tokens=resp.input_tokens,
                    output_tokens=resp.output_tokens,
-                   tool_calls=[c["name"] for c in resp.tool_calls])
+                   tool_calls=[c["name"] for c in resp.tool_calls],
+                   latency_ms=llm_latency_ms)
 
         if not resp.tool_calls:
-            trace.span("final", answer=resp.content)
+            trace.span("final", answer=resp.content, latency_ms=trace.elapsed_ms())
             return {"answer": resp.content, "tool_events": tool_events,
                     "steps": budget.steps, "tokens": budget.tokens, **trace.summary()}
 

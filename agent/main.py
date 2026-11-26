@@ -17,6 +17,7 @@ from .trace import Trace
 app = FastAPI(title="Data Agent Starter", version="0.1.0")
 _executor = ToolExecutor()
 _pending: dict[str, dict] = {}
+_traces: dict[str, Trace] = {}  # run_id -> Trace，供 /feedback 把 score 挂回同一次 trace
 
 
 class AskRequest(BaseModel):
@@ -27,6 +28,12 @@ class AskRequest(BaseModel):
 class ApproveRequest(BaseModel):
     run_id: str
     approved: bool = True
+
+
+class FeedbackRequest(BaseModel):
+    run_id: str
+    rating: float
+    comment: str = ""
 
 
 @app.get("/health")
@@ -40,6 +47,9 @@ def ask(req: AskRequest) -> dict:
     impl = req.impl or settings.agent_impl
     trace = Trace()
     result = _run(req.question, impl, trace)
+    _traces[result["run_id"]] = trace
+    if len(_traces) > 1000:  # 教学进程内注册表，留最近 1000 条即可
+        _traces.pop(next(iter(_traces)))
     if any(e["result"].get("status") == "NEEDS_APPROVAL"
            for e in result.get("tool_events", [])):
         _pending[result["run_id"]] = result
@@ -60,6 +70,15 @@ def approve(req: ApproveRequest) -> dict:
             "note": "这是占位实现，关卡 7 要换成真正的状态恢复"}
 
 
+@app.post("/feedback")
+def feedback(req: FeedbackRequest) -> dict:
+    trace = _traces.pop(req.run_id, None)
+    if trace is None:
+        raise HTTPException(status_code=404, detail="没有找到对应的 run_id")
+    record = trace.feedback(req.rating, req.comment)
+    return {"run_id": req.run_id, "span": record["span"], "rating": record["rating"]}
+
+
 @app.get("/traces")
 def traces(limit: int = 30) -> list[dict]:
     path = Path(settings.trace_path)
@@ -71,7 +90,7 @@ def traces(limit: int = 30) -> list[dict]:
 
 def _run(question: str, impl: str, trace: Trace) -> dict:
     if detect_prompt_injection(question):
-        trace.span("guardrail", event="prompt_injection_blocked")
+        trace.span("guardrail", event="prompt_injection_blocked", blocked=True)
         return {"answer": "请求中包含疑似注入指令，已拒绝执行。",
                 "blocked": True, "tool_events": [], **trace.summary()}
     llm = get_llm()

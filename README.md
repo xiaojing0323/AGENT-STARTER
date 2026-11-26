@@ -61,10 +61,10 @@ agent-starter/
 │   ├── tools.py             工具 schema、执行器、SQL 白名单、幂等
 │   ├── sandbox.py           工具沙箱：路径白名单 + 独立子进程（关卡 6）
 │   ├── guardrails.py        参数校验、注入检测、步数/token 预算
-│   ├── trace.py             JSONL span 记录（待迁 Langfuse）
+│   ├── trace.py             JSONL + Langfuse 双后端 span（关卡 4）
 │   ├── loop.py              手写 Agent 循环
 │   ├── graph.py             LangGraph 状态图
-│   └── main.py              FastAPI：/ask /approve /traces
+│   └── main.py              FastAPI：/ask /approve /feedback /traces
 ├── evals/
 │   ├── golden_set.jsonl     10 条轨迹评测用例
 │   └── run_eval.py          任务成功率 / 工具准确率 / 审批正确率
@@ -113,6 +113,42 @@ $env:MOCK_TRAJECTORY="step_exhaustion"; $env:MAX_STEPS="3"; python demo.py "一�
 
 面试要点：失败不直接抛异常，而是转成 observation 回灌让模型自纠；
 mock 全绿只证明链路与护栏正确，不代表真实模型的工具选择能力。
+
+## 关卡 4 · trace 接 Langfuse（已实现）
+
+`agent/trace.py` 保留原来的 span 形状 `{"ts_ms", "run_id", "span", **fields}`：
+JSONL 永远写本地，Langfuse 作为**旁路**可选开。观测失败不会打断主链路。
+新增字段都在 `**fields` 里：`latency_ms`（llm 为单次调用耗时、final 为端到端耗时）、
+`cost_usd` / `input_cost_usd` / `output_cost_usd` / `cost_priced`（单价来自配置，默认未定价）、
+`feedback` span 的 `rating` / `comment`（Langfuse 里转成 `user_feedback` score）。
+
+```bash
+# .env：开启前先 pip install langfuse（requirements.txt 已列）
+LANGFUSE_ENABLED=true
+LANGFUSE_PUBLIC_KEY=pk-lf-...
+LANGFUSE_SECRET_KEY=sk-lf-...
+LANGFUSE_HOST=https://cloud.langfuse.com
+LLM_INPUT_PRICE_PER_MILLION=2      # 按厂商当前报价填，不内置
+LLM_OUTPUT_PRICE_PER_MILLION=8
+
+python demo.py "按区域汇总销售额"          # 一次请求即可覆盖四类 span
+uvicorn agent.main:app --reload
+curl -X POST localhost:8000/feedback -H 'Content-Type: application/json' \
+  -d '{"run_id":"<上一步返回值>","rating":1,"comment":"准确"}'
+```
+
+Langfuse 里同一个 trace 下应看到 `guardrail`、`llm`（generation，带 usage/成本）、
+`tool`、`final` 四类 span；打分显示为 `user_feedback` score。
+v2 SDK 直接用 `run_id` 做 trace id；v3+（含 5.x）底层是 OpenTelemetry，trace id 必须是 32 位十六进制，
+因此把 12 位的 `run_id` 左补零映射成 `Trace.langfuse_trace_id`（非十六进制 id 用 md5），
+反馈 score 也挂到这个 id 上。
+`trace.py` 按 SDK 能力自动选 v2 的 `trace()/score()` 或 v3+ 的 `start_observation()/create_score()`，
+两种都能用，不需要改业务代码。
+本地契约验证不需要真实账号：`pytest -q tests/test_trace.py`（FakeLangfuse 覆盖 v2 与 5.x 两套接口）。
+
+面试要点：传统 APM 只认固定调用栈与 HTTP/DB 语义，看不懂「同一问题多轮模型调用 +
+tool_call 回灌 + 不确定 token 成本」；LLM trace 以**一次用户请求 = 一个 trace**，
+**每次模型调用 / 工具执行 / 护栏判定 / 最终答案 = 一个 span**，粒度定在「能独立归因成本与失败」处。
 
 ## 关卡 6 · 工具沙箱（已实现）
 

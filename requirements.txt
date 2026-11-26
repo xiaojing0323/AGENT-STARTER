@@ -6,3 +6,4 @@ openai>=1.30
 langgraph>=0.2
 mcp>=1.2
 pytest>=8
+langfuse>=2.0  # 关卡 4 可选后端；不开 LANGFUSE_ENABLED 时可不装

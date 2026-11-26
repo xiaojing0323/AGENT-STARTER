@@ -29,6 +29,16 @@ class Settings:
     python_cpu_seconds: int = int(os.getenv("PYTHON_CPU_SECONDS", "1"))
     python_memory_mb: int = int(os.getenv("PYTHON_MEMORY_MB", "128"))
     trace_path: str = os.getenv("TRACE_PATH", "traces.jsonl")
+    # 关卡 4：Langfuse 是旁路观测，默认关闭；开启需同时给 public / secret key。
+    langfuse_enabled: bool = os.getenv(
+        "LANGFUSE_ENABLED", "false").strip().lower() in {"1", "true", "yes"}
+    langfuse_public_key: str = os.getenv("LANGFUSE_PUBLIC_KEY", "")
+    langfuse_secret_key: str = os.getenv("LANGFUSE_SECRET_KEY", "")
+    langfuse_host: str = os.getenv("LANGFUSE_HOST", "https://cloud.langfuse.com")
+    langfuse_user_id: str = os.getenv("LANGFUSE_USER_ID", "")
+    # 单价（每百万 token），默认 0 表示未定价；与 bench.py 一样不内置过时报价。
+    input_price_per_million: float = float(os.getenv("LLM_INPUT_PRICE_PER_MILLION", "0"))
+    output_price_per_million: float = float(os.getenv("LLM_OUTPUT_PRICE_PER_MILLION", "0"))
 
 
 settings = Settings()
