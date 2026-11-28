@@ -1,0 +1,1355 @@
+{
+  "config": {
+    "window": 4096,
+    "ratios": {
+      "system": 0.15,
+      "history": 0.3,
+      "retrieval": 0.35,
+      "output": 0.2
+    },
+    "limits": {
+      "system": 614,
+      "history": 1228,
+      "retrieval": 1433,
+      "output": 819
+    },
+    "input_limit": 3277,
+    "turns": 50,
+    "recent_turns": 4,
+    "tool_results_per_turn": 3
+  },
+  "acceptance": {
+    "never_exceeded": true,
+    "all_sections_within_limits": true,
+    "tool_pairing_intact": true,
+    "critical_at_head_and_tail": true
+  },
+  "summary": {
+    "max_input_tokens": 2672,
+    "avg_input_tokens": 2606.8,
+    "naive_peak_tokens": 22255,
+    "naive_reduction": 0.88,
+    "summarized_turns": 46,
+    "truncated_retrieval_messages": 300
+  },
+  "placement_example": {
+    "head": [
+      "system_prompt",
+      "recent_turns",
+      "current_question",
+      "tool_call"
+    ],
+    "middle": [
+      "tool_result",
+      "tool_call",
+      "tool_result"
+    ],
+    "tail": [
+      "tool_call",
+      "tool_result",
+      "critical_anchor"
+    ]
+  },
+  "sample_report": {
+    "session_id": "long_session",
+    "user_id": "interviewer",
+    "window": 4096,
+    "ratios": {
+      "system": 0.15,
+      "history": 0.3,
+      "retrieval": 0.35,
+      "output": 0.2
+    },
+    "limits": {
+      "system": 614,
+      "history": 1228,
+      "retrieval": 1433,
+      "output": 819
+    },
+    "used": {
+      "system": 607,
+      "history": 1059,
+      "retrieval": 1005
+    },
+    "output_reserve": 819,
+    "input_limit": 3277,
+    "total_input": 2671,
+    "over_budget": false,
+    "within_section_limits": true,
+    "placement": {
+      "head": [
+        "system_prompt",
+        "recent_turns",
+        "current_question",
+        "tool_call"
+      ],
+      "middle": [
+        "tool_result",
+        "tool_call",
+        "tool_result"
+      ],
+      "tail": [
+        "tool_call",
+        "tool_result",
+        "critical_anchor"
+      ]
+    },
+    "critical": {
+      "system_prompt": "head",
+      "preferences": "head",
+      "short_term_summary": "head",
+      "current_question": "head",
+      "question_recap": "tail",
+      "latest_tool_result": "tail",
+      "critical_anchor": "tail"
+    },
+    "tail_anchor": true,
+    "truncated": {
+      "retrieval_messages": 6,
+      "omitted_rows": 142,
+      "history_turns": 0,
+      "summary_chars": 195,
+      "anchor_chars": 60,
+      "current_question_chars": 0
+    },
+    "layers": {
+      "session_turns": 4,
+      "summarized_turns": 46,
+      "preferences": 3
+    },
+    "sections": [
+      {
+        "index": 0,
+        "role": "system",
+        "label": "system_prompt",
+        "section": "system",
+        "position": "head",
+        "tokens": 553
+      },
+      {
+        "index": 1,
+        "role": "system",
+        "label": "recent_turns",
+        "section": "history",
+        "position": "head",
+        "tokens": 1033
+      },
+      {
+        "index": 2,
+        "role": "user",
+        "label": "current_question",
+        "section": "history",
+        "position": "head",
+        "tokens": 26
+      },
+      {
+        "index": 3,
+        "role": "assistant",
+        "label": "tool_call",
+        "section": "retrieval",
+        "position": "head",
+        "tokens": 29
+      },
+      {
+        "index": 4,
+        "role": "tool",
+        "label": "tool_result",
+        "section": "retrieval",
+        "position": "middle",
+        "tokens": 227
+      },
+      {
+        "index": 5,
+        "role": "assistant",
+        "label": "tool_call",
+        "section": "retrieval",
+        "position": "middle",
+        "tokens": 29
+      },
+      {
+        "index": 6,
+        "role": "tool",
+        "label": "tool_result",
+        "section": "retrieval",
+        "position": "middle",
+        "tokens": 227
+      },
+      {
+        "index": 7,
+        "role": "assistant",
+        "label": "tool_call",
+        "section": "retrieval",
+        "position": "tail",
+        "tokens": 29
+      },
+      {
+        "index": 8,
+        "role": "tool",
+        "label": "tool_result",
+        "section": "retrieval",
+        "position": "tail",
+        "tokens": 464
+      },
+      {
+        "index": 9,
+        "role": "system",
+        "label": "critical_anchor",
+        "section": "system",
+        "position": "tail",
+        "tokens": 54
+      }
+    ]
+  },
+  "turns": [
+    {
+      "turn": 1,
+      "total_input": 1524,
+      "used": {
+        "system": 213,
+        "history": 306,
+        "retrieval": 1005
+      },
+      "within_section_limits": true,
+      "naive_tokens": 4517,
+      "summarized_turns": 0,
+      "truncated_retrieval_messages": 6,
+      "tool_pairing_intact": true,
+      "critical": {
+        "system_prompt": "head",
+        "preferences": "head",
+        "short_term_summary": null,
+        "current_question": "head",
+        "question_recap": "tail",
+        "latest_tool_result": "tail",
+        "critical_anchor": "tail"
+      }
+    },
+    {
+      "turn": 2,
+      "total_input": 1774,
+      "used": {
+        "system": 213,
+        "history": 556,
+        "retrieval": 1005
+      },
+      "within_section_limits": true,
+      "naive_tokens": 4879,
+      "summarized_turns": 0,
+      "truncated_retrieval_messages": 6,
+      "tool_pairing_intact": true,
+      "critical": {
+        "system_prompt": "head",
+        "preferences": "head",
+        "short_term_summary": null,
+        "current_question": "head",
+        "question_recap": "tail",
+        "latest_tool_result": "tail",
+        "critical_anchor": "tail"
+      }
+    },
+    {
+      "turn": 3,
+      "total_input": 2025,
+      "used": {
+        "system": 213,
+        "history": 807,
+        "retrieval": 1005
+      },
+      "within_section_limits": true,
+      "naive_tokens": 5241,
+      "summarized_turns": 0,
+      "truncated_retrieval_messages": 6,
+      "tool_pairing_intact": true,
+      "critical": {
+        "system_prompt": "head",
+        "preferences": "head",
+        "short_term_summary": null,
+        "current_question": "head",
+        "question_recap": "tail",
+        "latest_tool_result": "tail",
+        "critical_anchor": "tail"
+      }
+    },
+    {
+      "turn": 4,
+      "total_input": 2275,
+      "used": {
+        "system": 213,
+        "history": 1057,
+        "retrieval": 1005
+      },
+      "within_section_limits": true,
+      "naive_tokens": 5603,
+      "summarized_turns": 0,
+      "truncated_retrieval_messages": 6,
+      "tool_pairing_intact": true,
+      "critical": {
+        "system_prompt": "head",
+        "preferences": "head",
+        "short_term_summary": null,
+        "current_question": "head",
+        "question_recap": "tail",
+        "latest_tool_result": "tail",
+        "critical_anchor": "tail"
+      }
+    },
+    {
+      "turn": 5,
+      "total_input": 2550,
+      "used": {
+        "system": 488,
+        "history": 1057,
+        "retrieval": 1005
+      },
+      "within_section_limits": true,
+      "naive_tokens": 5965,
+      "summarized_turns": 1,
+      "truncated_retrieval_messages": 6,
+      "tool_pairing_intact": true,
+      "critical": {
+        "system_prompt": "head",
+        "preferences": "head",
+        "short_term_summary": "head",
+        "current_question": "head",
+        "question_recap": "tail",
+        "latest_tool_result": "tail",
+        "critical_anchor": "tail"
+      }
+    },
+    {
+      "turn": 6,
+      "total_input": 2670,
+      "used": {
+        "system": 608,
+        "history": 1057,
+        "retrieval": 1005
+      },
+      "within_section_limits": true,
+      "naive_tokens": 6327,
+      "summarized_turns": 2,
+      "truncated_retrieval_messages": 6,
+      "tool_pairing_intact": true,
+      "critical": {
+        "system_prompt": "head",
+        "preferences": "head",
+        "short_term_summary": "head",
+        "current_question": "head",
+        "question_recap": "tail",
+        "latest_tool_result": "tail",
+        "critical_anchor": "tail"
+      }
+    },
+    {
+      "turn": 7,
+      "total_input": 2670,
+      "used": {
+        "system": 608,
+        "history": 1057,
+        "retrieval": 1005
+      },
+      "within_section_limits": true,
+      "naive_tokens": 6689,
+      "summarized_turns": 3,
+      "truncated_retrieval_messages": 6,
+      "tool_pairing_intact": true,
+      "critical": {
+        "system_prompt": "head",
+        "preferences": "head",
+        "short_term_summary": "head",
+        "current_question": "head",
+        "question_recap": "tail",
+        "latest_tool_result": "tail",
+        "critical_anchor": "tail"
+      }
+    },
+    {
+      "turn": 8,
+      "total_input": 2670,
+      "used": {
+        "system": 608,
+        "history": 1057,
+        "retrieval": 1005
+      },
+      "within_section_limits": true,
+      "naive_tokens": 7051,
+      "summarized_turns": 4,
+      "truncated_retrieval_messages": 6,
+      "tool_pairing_intact": true,
+      "critical": {
+        "system_prompt": "head",
+        "preferences": "head",
+        "short_term_summary": "head",
+        "current_question": "head",
+        "question_recap": "tail",
+        "latest_tool_result": "tail",
+        "critical_anchor": "tail"
+      }
+    },
+    {
+      "turn": 9,
+      "total_input": 2670,
+      "used": {
+        "system": 608,
+        "history": 1057,
+        "retrieval": 1005
+      },
+      "within_section_limits": true,
+      "naive_tokens": 7413,
+      "summarized_turns": 5,
+      "truncated_retrieval_messages": 6,
+      "tool_pairing_intact": true,
+      "critical": {
+        "system_prompt": "head",
+        "preferences": "head",
+        "short_term_summary": "head",
+        "current_question": "head",
+        "question_recap": "tail",
+        "latest_tool_result": "tail",
+        "critical_anchor": "tail"
+      }
+    },
+    {
+      "turn": 10,
+      "total_input": 2670,
+      "used": {
+        "system": 608,
+        "history": 1057,
+        "retrieval": 1005
+      },
+      "within_section_limits": true,
+      "naive_tokens": 7775,
+      "summarized_turns": 6,
+      "truncated_retrieval_messages": 6,
+      "tool_pairing_intact": true,
+      "critical": {
+        "system_prompt": "head",
+        "preferences": "head",
+        "short_term_summary": "head",
+        "current_question": "head",
+        "question_recap": "tail",
+        "latest_tool_result": "tail",
+        "critical_anchor": "tail"
+      }
+    },
+    {
+      "turn": 11,
+      "total_input": 2671,
+      "used": {
+        "system": 608,
+        "history": 1058,
+        "retrieval": 1005
+      },
+      "within_section_limits": true,
+      "naive_tokens": 8137,
+      "summarized_turns": 7,
+      "truncated_retrieval_messages": 6,
+      "tool_pairing_intact": true,
+      "critical": {
+        "system_prompt": "head",
+        "preferences": "head",
+        "short_term_summary": "head",
+        "current_question": "head",
+        "question_recap": "tail",
+        "latest_tool_result": "tail",
+        "critical_anchor": "tail"
+      }
+    },
+    {
+      "turn": 12,
+      "total_input": 2671,
+      "used": {
+        "system": 608,
+        "history": 1058,
+        "retrieval": 1005
+      },
+      "within_section_limits": true,
+      "naive_tokens": 8499,
+      "summarized_turns": 8,
+      "truncated_retrieval_messages": 6,
+      "tool_pairing_intact": true,
+      "critical": {
+        "system_prompt": "head",
+        "preferences": "head",
+        "short_term_summary": "head",
+        "current_question": "head",
+        "question_recap": "tail",
+        "latest_tool_result": "tail",
+        "critical_anchor": "tail"
+      }
+    },
+    {
+      "turn": 13,
+      "total_input": 2672,
+      "used": {
+        "system": 608,
+        "history": 1059,
+        "retrieval": 1005
+      },
+      "within_section_limits": true,
+      "naive_tokens": 8861,
+      "summarized_turns": 9,
+      "truncated_retrieval_messages": 6,
+      "tool_pairing_intact": true,
+      "critical": {
+        "system_prompt": "head",
+        "preferences": "head",
+        "short_term_summary": "head",
+        "current_question": "head",
+        "question_recap": "tail",
+        "latest_tool_result": "tail",
+        "critical_anchor": "tail"
+      }
+    },
+    {
+      "turn": 14,
+      "total_input": 2671,
+      "used": {
+        "system": 607,
+        "history": 1059,
+        "retrieval": 1005
+      },
+      "within_section_limits": true,
+      "naive_tokens": 9223,
+      "summarized_turns": 10,
+      "truncated_retrieval_messages": 6,
+      "tool_pairing_intact": true,
+      "critical": {
+        "system_prompt": "head",
+        "preferences": "head",
+        "short_term_summary": "head",
+        "current_question": "head",
+        "question_recap": "tail",
+        "latest_tool_result": "tail",
+        "critical_anchor": "tail"
+      }
+    },
+    {
+      "turn": 15,
+      "total_input": 2672,
+      "used": {
+        "system": 608,
+        "history": 1059,
+        "retrieval": 1005
+      },
+      "within_section_limits": true,
+      "naive_tokens": 9585,
+      "summarized_turns": 11,
+      "truncated_retrieval_messages": 6,
+      "tool_pairing_intact": true,
+      "critical": {
+        "system_prompt": "head",
+        "preferences": "head",
+        "short_term_summary": "head",
+        "current_question": "head",
+        "question_recap": "tail",
+        "latest_tool_result": "tail",
+        "critical_anchor": "tail"
+      }
+    },
+    {
+      "turn": 16,
+      "total_input": 2671,
+      "used": {
+        "system": 607,
+        "history": 1059,
+        "retrieval": 1005
+      },
+      "within_section_limits": true,
+      "naive_tokens": 9947,
+      "summarized_turns": 12,
+      "truncated_retrieval_messages": 6,
+      "tool_pairing_intact": true,
+      "critical": {
+        "system_prompt": "head",
+        "preferences": "head",
+        "short_term_summary": "head",
+        "current_question": "head",
+        "question_recap": "tail",
+        "latest_tool_result": "tail",
+        "critical_anchor": "tail"
+      }
+    },
+    {
+      "turn": 17,
+      "total_input": 2671,
+      "used": {
+        "system": 607,
+        "history": 1059,
+        "retrieval": 1005
+      },
+      "within_section_limits": true,
+      "naive_tokens": 10309,
+      "summarized_turns": 13,
+      "truncated_retrieval_messages": 6,
+      "tool_pairing_intact": true,
+      "critical": {
+        "system_prompt": "head",
+        "preferences": "head",
+        "short_term_summary": "head",
+        "current_question": "head",
+        "question_recap": "tail",
+        "latest_tool_result": "tail",
+        "critical_anchor": "tail"
+      }
+    },
+    {
+      "turn": 18,
+      "total_input": 2671,
+      "used": {
+        "system": 607,
+        "history": 1059,
+        "retrieval": 1005
+      },
+      "within_section_limits": true,
+      "naive_tokens": 10671,
+      "summarized_turns": 14,
+      "truncated_retrieval_messages": 6,
+      "tool_pairing_intact": true,
+      "critical": {
+        "system_prompt": "head",
+        "preferences": "head",
+        "short_term_summary": "head",
+        "current_question": "head",
+        "question_recap": "tail",
+        "latest_tool_result": "tail",
+        "critical_anchor": "tail"
+      }
+    },
+    {
+      "turn": 19,
+      "total_input": 2671,
+      "used": {
+        "system": 607,
+        "history": 1059,
+        "retrieval": 1005
+      },
+      "within_section_limits": true,
+      "naive_tokens": 11033,
+      "summarized_turns": 15,
+      "truncated_retrieval_messages": 6,
+      "tool_pairing_intact": true,
+      "critical": {
+        "system_prompt": "head",
+        "preferences": "head",
+        "short_term_summary": "head",
+        "current_question": "head",
+        "question_recap": "tail",
+        "latest_tool_result": "tail",
+        "critical_anchor": "tail"
+      }
+    },
+    {
+      "turn": 20,
+      "total_input": 2671,
+      "used": {
+        "system": 607,
+        "history": 1059,
+        "retrieval": 1005
+      },
+      "within_section_limits": true,
+      "naive_tokens": 11395,
+      "summarized_turns": 16,
+      "truncated_retrieval_messages": 6,
+      "tool_pairing_intact": true,
+      "critical": {
+        "system_prompt": "head",
+        "preferences": "head",
+        "short_term_summary": "head",
+        "current_question": "head",
+        "question_recap": "tail",
+        "latest_tool_result": "tail",
+        "critical_anchor": "tail"
+      }
+    },
+    {
+      "turn": 21,
+      "total_input": 2671,
+      "used": {
+        "system": 607,
+        "history": 1059,
+        "retrieval": 1005
+      },
+      "within_section_limits": true,
+      "naive_tokens": 11757,
+      "summarized_turns": 17,
+      "truncated_retrieval_messages": 6,
+      "tool_pairing_intact": true,
+      "critical": {
+        "system_prompt": "head",
+        "preferences": "head",
+        "short_term_summary": "head",
+        "current_question": "head",
+        "question_recap": "tail",
+        "latest_tool_result": "tail",
+        "critical_anchor": "tail"
+      }
+    },
+    {
+      "turn": 22,
+      "total_input": 2671,
+      "used": {
+        "system": 607,
+        "history": 1059,
+        "retrieval": 1005
+      },
+      "within_section_limits": true,
+      "naive_tokens": 12119,
+      "summarized_turns": 18,
+      "truncated_retrieval_messages": 6,
+      "tool_pairing_intact": true,
+      "critical": {
+        "system_prompt": "head",
+        "preferences": "head",
+        "short_term_summary": "head",
+        "current_question": "head",
+        "question_recap": "tail",
+        "latest_tool_result": "tail",
+        "critical_anchor": "tail"
+      }
+    },
+    {
+      "turn": 23,
+      "total_input": 2671,
+      "used": {
+        "system": 607,
+        "history": 1059,
+        "retrieval": 1005
+      },
+      "within_section_limits": true,
+      "naive_tokens": 12481,
+      "summarized_turns": 19,
+      "truncated_retrieval_messages": 6,
+      "tool_pairing_intact": true,
+      "critical": {
+        "system_prompt": "head",
+        "preferences": "head",
+        "short_term_summary": "head",
+        "current_question": "head",
+        "question_recap": "tail",
+        "latest_tool_result": "tail",
+        "critical_anchor": "tail"
+      }
+    },
+    {
+      "turn": 24,
+      "total_input": 2671,
+      "used": {
+        "system": 607,
+        "history": 1059,
+        "retrieval": 1005
+      },
+      "within_section_limits": true,
+      "naive_tokens": 12843,
+      "summarized_turns": 20,
+      "truncated_retrieval_messages": 6,
+      "tool_pairing_intact": true,
+      "critical": {
+        "system_prompt": "head",
+        "preferences": "head",
+        "short_term_summary": "head",
+        "current_question": "head",
+        "question_recap": "tail",
+        "latest_tool_result": "tail",
+        "critical_anchor": "tail"
+      }
+    },
+    {
+      "turn": 25,
+      "total_input": 2671,
+      "used": {
+        "system": 607,
+        "history": 1059,
+        "retrieval": 1005
+      },
+      "within_section_limits": true,
+      "naive_tokens": 13205,
+      "summarized_turns": 21,
+      "truncated_retrieval_messages": 6,
+      "tool_pairing_intact": true,
+      "critical": {
+        "system_prompt": "head",
+        "preferences": "head",
+        "short_term_summary": "head",
+        "current_question": "head",
+        "question_recap": "tail",
+        "latest_tool_result": "tail",
+        "critical_anchor": "tail"
+      }
+    },
+    {
+      "turn": 26,
+      "total_input": 2671,
+      "used": {
+        "system": 607,
+        "history": 1059,
+        "retrieval": 1005
+      },
+      "within_section_limits": true,
+      "naive_tokens": 13567,
+      "summarized_turns": 22,
+      "truncated_retrieval_messages": 6,
+      "tool_pairing_intact": true,
+      "critical": {
+        "system_prompt": "head",
+        "preferences": "head",
+        "short_term_summary": "head",
+        "current_question": "head",
+        "question_recap": "tail",
+        "latest_tool_result": "tail",
+        "critical_anchor": "tail"
+      }
+    },
+    {
+      "turn": 27,
+      "total_input": 2671,
+      "used": {
+        "system": 607,
+        "history": 1059,
+        "retrieval": 1005
+      },
+      "within_section_limits": true,
+      "naive_tokens": 13929,
+      "summarized_turns": 23,
+      "truncated_retrieval_messages": 6,
+      "tool_pairing_intact": true,
+      "critical": {
+        "system_prompt": "head",
+        "preferences": "head",
+        "short_term_summary": "head",
+        "current_question": "head",
+        "question_recap": "tail",
+        "latest_tool_result": "tail",
+        "critical_anchor": "tail"
+      }
+    },
+    {
+      "turn": 28,
+      "total_input": 2671,
+      "used": {
+        "system": 607,
+        "history": 1059,
+        "retrieval": 1005
+      },
+      "within_section_limits": true,
+      "naive_tokens": 14291,
+      "summarized_turns": 24,
+      "truncated_retrieval_messages": 6,
+      "tool_pairing_intact": true,
+      "critical": {
+        "system_prompt": "head",
+        "preferences": "head",
+        "short_term_summary": "head",
+        "current_question": "head",
+        "question_recap": "tail",
+        "latest_tool_result": "tail",
+        "critical_anchor": "tail"
+      }
+    },
+    {
+      "turn": 29,
+      "total_input": 2671,
+      "used": {
+        "system": 607,
+        "history": 1059,
+        "retrieval": 1005
+      },
+      "within_section_limits": true,
+      "naive_tokens": 14653,
+      "summarized_turns": 25,
+      "truncated_retrieval_messages": 6,
+      "tool_pairing_intact": true,
+      "critical": {
+        "system_prompt": "head",
+        "preferences": "head",
+        "short_term_summary": "head",
+        "current_question": "head",
+        "question_recap": "tail",
+        "latest_tool_result": "tail",
+        "critical_anchor": "tail"
+      }
+    },
+    {
+      "turn": 30,
+      "total_input": 2671,
+      "used": {
+        "system": 607,
+        "history": 1059,
+        "retrieval": 1005
+      },
+      "within_section_limits": true,
+      "naive_tokens": 15015,
+      "summarized_turns": 26,
+      "truncated_retrieval_messages": 6,
+      "tool_pairing_intact": true,
+      "critical": {
+        "system_prompt": "head",
+        "preferences": "head",
+        "short_term_summary": "head",
+        "current_question": "head",
+        "question_recap": "tail",
+        "latest_tool_result": "tail",
+        "critical_anchor": "tail"
+      }
+    },
+    {
+      "turn": 31,
+      "total_input": 2671,
+      "used": {
+        "system": 607,
+        "history": 1059,
+        "retrieval": 1005
+      },
+      "within_section_limits": true,
+      "naive_tokens": 15377,
+      "summarized_turns": 27,
+      "truncated_retrieval_messages": 6,
+      "tool_pairing_intact": true,
+      "critical": {
+        "system_prompt": "head",
+        "preferences": "head",
+        "short_term_summary": "head",
+        "current_question": "head",
+        "question_recap": "tail",
+        "latest_tool_result": "tail",
+        "critical_anchor": "tail"
+      }
+    },
+    {
+      "turn": 32,
+      "total_input": 2671,
+      "used": {
+        "system": 607,
+        "history": 1059,
+        "retrieval": 1005
+      },
+      "within_section_limits": true,
+      "naive_tokens": 15739,
+      "summarized_turns": 28,
+      "truncated_retrieval_messages": 6,
+      "tool_pairing_intact": true,
+      "critical": {
+        "system_prompt": "head",
+        "preferences": "head",
+        "short_term_summary": "head",
+        "current_question": "head",
+        "question_recap": "tail",
+        "latest_tool_result": "tail",
+        "critical_anchor": "tail"
+      }
+    },
+    {
+      "turn": 33,
+      "total_input": 2671,
+      "used": {
+        "system": 607,
+        "history": 1059,
+        "retrieval": 1005
+      },
+      "within_section_limits": true,
+      "naive_tokens": 16101,
+      "summarized_turns": 29,
+      "truncated_retrieval_messages": 6,
+      "tool_pairing_intact": true,
+      "critical": {
+        "system_prompt": "head",
+        "preferences": "head",
+        "short_term_summary": "head",
+        "current_question": "head",
+        "question_recap": "tail",
+        "latest_tool_result": "tail",
+        "critical_anchor": "tail"
+      }
+    },
+    {
+      "turn": 34,
+      "total_input": 2671,
+      "used": {
+        "system": 607,
+        "history": 1059,
+        "retrieval": 1005
+      },
+      "within_section_limits": true,
+      "naive_tokens": 16463,
+      "summarized_turns": 30,
+      "truncated_retrieval_messages": 6,
+      "tool_pairing_intact": true,
+      "critical": {
+        "system_prompt": "head",
+        "preferences": "head",
+        "short_term_summary": "head",
+        "current_question": "head",
+        "question_recap": "tail",
+        "latest_tool_result": "tail",
+        "critical_anchor": "tail"
+      }
+    },
+    {
+      "turn": 35,
+      "total_input": 2671,
+      "used": {
+        "system": 607,
+        "history": 1059,
+        "retrieval": 1005
+      },
+      "within_section_limits": true,
+      "naive_tokens": 16825,
+      "summarized_turns": 31,
+      "truncated_retrieval_messages": 6,
+      "tool_pairing_intact": true,
+      "critical": {
+        "system_prompt": "head",
+        "preferences": "head",
+        "short_term_summary": "head",
+        "current_question": "head",
+        "question_recap": "tail",
+        "latest_tool_result": "tail",
+        "critical_anchor": "tail"
+      }
+    },
+    {
+      "turn": 36,
+      "total_input": 2671,
+      "used": {
+        "system": 607,
+        "history": 1059,
+        "retrieval": 1005
+      },
+      "within_section_limits": true,
+      "naive_tokens": 17187,
+      "summarized_turns": 32,
+      "truncated_retrieval_messages": 6,
+      "tool_pairing_intact": true,
+      "critical": {
+        "system_prompt": "head",
+        "preferences": "head",
+        "short_term_summary": "head",
+        "current_question": "head",
+        "question_recap": "tail",
+        "latest_tool_result": "tail",
+        "critical_anchor": "tail"
+      }
+    },
+    {
+      "turn": 37,
+      "total_input": 2671,
+      "used": {
+        "system": 607,
+        "history": 1059,
+        "retrieval": 1005
+      },
+      "within_section_limits": true,
+      "naive_tokens": 17549,
+      "summarized_turns": 33,
+      "truncated_retrieval_messages": 6,
+      "tool_pairing_intact": true,
+      "critical": {
+        "system_prompt": "head",
+        "preferences": "head",
+        "short_term_summary": "head",
+        "current_question": "head",
+        "question_recap": "tail",
+        "latest_tool_result": "tail",
+        "critical_anchor": "tail"
+      }
+    },
+    {
+      "turn": 38,
+      "total_input": 2671,
+      "used": {
+        "system": 607,
+        "history": 1059,
+        "retrieval": 1005
+      },
+      "within_section_limits": true,
+      "naive_tokens": 17911,
+      "summarized_turns": 34,
+      "truncated_retrieval_messages": 6,
+      "tool_pairing_intact": true,
+      "critical": {
+        "system_prompt": "head",
+        "preferences": "head",
+        "short_term_summary": "head",
+        "current_question": "head",
+        "question_recap": "tail",
+        "latest_tool_result": "tail",
+        "critical_anchor": "tail"
+      }
+    },
+    {
+      "turn": 39,
+      "total_input": 2671,
+      "used": {
+        "system": 607,
+        "history": 1059,
+        "retrieval": 1005
+      },
+      "within_section_limits": true,
+      "naive_tokens": 18273,
+      "summarized_turns": 35,
+      "truncated_retrieval_messages": 6,
+      "tool_pairing_intact": true,
+      "critical": {
+        "system_prompt": "head",
+        "preferences": "head",
+        "short_term_summary": "head",
+        "current_question": "head",
+        "question_recap": "tail",
+        "latest_tool_result": "tail",
+        "critical_anchor": "tail"
+      }
+    },
+    {
+      "turn": 40,
+      "total_input": 2671,
+      "used": {
+        "system": 607,
+        "history": 1059,
+        "retrieval": 1005
+      },
+      "within_section_limits": true,
+      "naive_tokens": 18635,
+      "summarized_turns": 36,
+      "truncated_retrieval_messages": 6,
+      "tool_pairing_intact": true,
+      "critical": {
+        "system_prompt": "head",
+        "preferences": "head",
+        "short_term_summary": "head",
+        "current_question": "head",
+        "question_recap": "tail",
+        "latest_tool_result": "tail",
+        "critical_anchor": "tail"
+      }
+    },
+    {
+      "turn": 41,
+      "total_input": 2671,
+      "used": {
+        "system": 607,
+        "history": 1059,
+        "retrieval": 1005
+      },
+      "within_section_limits": true,
+      "naive_tokens": 18997,
+      "summarized_turns": 37,
+      "truncated_retrieval_messages": 6,
+      "tool_pairing_intact": true,
+      "critical": {
+        "system_prompt": "head",
+        "preferences": "head",
+        "short_term_summary": "head",
+        "current_question": "head",
+        "question_recap": "tail",
+        "latest_tool_result": "tail",
+        "critical_anchor": "tail"
+      }
+    },
+    {
+      "turn": 42,
+      "total_input": 2671,
+      "used": {
+        "system": 607,
+        "history": 1059,
+        "retrieval": 1005
+      },
+      "within_section_limits": true,
+      "naive_tokens": 19359,
+      "summarized_turns": 38,
+      "truncated_retrieval_messages": 6,
+      "tool_pairing_intact": true,
+      "critical": {
+        "system_prompt": "head",
+        "preferences": "head",
+        "short_term_summary": "head",
+        "current_question": "head",
+        "question_recap": "tail",
+        "latest_tool_result": "tail",
+        "critical_anchor": "tail"
+      }
+    },
+    {
+      "turn": 43,
+      "total_input": 2671,
+      "used": {
+        "system": 607,
+        "history": 1059,
+        "retrieval": 1005
+      },
+      "within_section_limits": true,
+      "naive_tokens": 19721,
+      "summarized_turns": 39,
+      "truncated_retrieval_messages": 6,
+      "tool_pairing_intact": true,
+      "critical": {
+        "system_prompt": "head",
+        "preferences": "head",
+        "short_term_summary": "head",
+        "current_question": "head",
+        "question_recap": "tail",
+        "latest_tool_result": "tail",
+        "critical_anchor": "tail"
+      }
+    },
+    {
+      "turn": 44,
+      "total_input": 2671,
+      "used": {
+        "system": 607,
+        "history": 1059,
+        "retrieval": 1005
+      },
+      "within_section_limits": true,
+      "naive_tokens": 20083,
+      "summarized_turns": 40,
+      "truncated_retrieval_messages": 6,
+      "tool_pairing_intact": true,
+      "critical": {
+        "system_prompt": "head",
+        "preferences": "head",
+        "short_term_summary": "head",
+        "current_question": "head",
+        "question_recap": "tail",
+        "latest_tool_result": "tail",
+        "critical_anchor": "tail"
+      }
+    },
+    {
+      "turn": 45,
+      "total_input": 2671,
+      "used": {
+        "system": 607,
+        "history": 1059,
+        "retrieval": 1005
+      },
+      "within_section_limits": true,
+      "naive_tokens": 20445,
+      "summarized_turns": 41,
+      "truncated_retrieval_messages": 6,
+      "tool_pairing_intact": true,
+      "critical": {
+        "system_prompt": "head",
+        "preferences": "head",
+        "short_term_summary": "head",
+        "current_question": "head",
+        "question_recap": "tail",
+        "latest_tool_result": "tail",
+        "critical_anchor": "tail"
+      }
+    },
+    {
+      "turn": 46,
+      "total_input": 2671,
+      "used": {
+        "system": 607,
+        "history": 1059,
+        "retrieval": 1005
+      },
+      "within_section_limits": true,
+      "naive_tokens": 20807,
+      "summarized_turns": 42,
+      "truncated_retrieval_messages": 6,
+      "tool_pairing_intact": true,
+      "critical": {
+        "system_prompt": "head",
+        "preferences": "head",
+        "short_term_summary": "head",
+        "current_question": "head",
+        "question_recap": "tail",
+        "latest_tool_result": "tail",
+        "critical_anchor": "tail"
+      }
+    },
+    {
+      "turn": 47,
+      "total_input": 2671,
+      "used": {
+        "system": 607,
+        "history": 1059,
+        "retrieval": 1005
+      },
+      "within_section_limits": true,
+      "naive_tokens": 21169,
+      "summarized_turns": 43,
+      "truncated_retrieval_messages": 6,
+      "tool_pairing_intact": true,
+      "critical": {
+        "system_prompt": "head",
+        "preferences": "head",
+        "short_term_summary": "head",
+        "current_question": "head",
+        "question_recap": "tail",
+        "latest_tool_result": "tail",
+        "critical_anchor": "tail"
+      }
+    },
+    {
+      "turn": 48,
+      "total_input": 2671,
+      "used": {
+        "system": 607,
+        "history": 1059,
+        "retrieval": 1005
+      },
+      "within_section_limits": true,
+      "naive_tokens": 21531,
+      "summarized_turns": 44,
+      "truncated_retrieval_messages": 6,
+      "tool_pairing_intact": true,
+      "critical": {
+        "system_prompt": "head",
+        "preferences": "head",
+        "short_term_summary": "head",
+        "current_question": "head",
+        "question_recap": "tail",
+        "latest_tool_result": "tail",
+        "critical_anchor": "tail"
+      }
+    },
+    {
+      "turn": 49,
+      "total_input": 2671,
+      "used": {
+        "system": 607,
+        "history": 1059,
+        "retrieval": 1005
+      },
+      "within_section_limits": true,
+      "naive_tokens": 21893,
+      "summarized_turns": 45,
+      "truncated_retrieval_messages": 6,
+      "tool_pairing_intact": true,
+      "critical": {
+        "system_prompt": "head",
+        "preferences": "head",
+        "short_term_summary": "head",
+        "current_question": "head",
+        "question_recap": "tail",
+        "latest_tool_result": "tail",
+        "critical_anchor": "tail"
+      }
+    },
+    {
+      "turn": 50,
+      "total_input": 2671,
+      "used": {
+        "system": 607,
+        "history": 1059,
+        "retrieval": 1005
+      },
+      "within_section_limits": true,
+      "naive_tokens": 22255,
+      "summarized_turns": 46,
+      "truncated_retrieval_messages": 6,
+      "tool_pairing_intact": true,
+      "critical": {
+        "system_prompt": "head",
+        "preferences": "head",
+        "short_term_summary": "head",
+        "current_question": "head",
+        "question_recap": "tail",
+        "latest_tool_result": "tail",
+        "critical_anchor": "tail"
+      }
+    }
+  ]
+}

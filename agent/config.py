@@ -33,6 +33,14 @@ class Settings:
     # 绝对路径按原样用，相对路径按项目根解析；生产应换成共享的 Redis / DB。
     checkpoint_dir: str = os.getenv("CHECKPOINT_DIR", "checkpoints")
     approval_lease_seconds: float = float(os.getenv("APPROVAL_LEASE_SECONDS", "300"))
+    # 关卡 9：分层记忆落盘目录；上下文窗口与四块固定比例（system/history/retrieval/output，百分数）。
+    # 会话状态最近保留轮数；尾部锚点用于 lost-in-the-middle 的头尾复述，可按需关闭。
+    memory_dir: str = os.getenv("MEMORY_DIR", "memory")
+    context_window_tokens: int = int(os.getenv("CONTEXT_WINDOW_TOKENS", "4096"))
+    context_ratios: str = os.getenv("CONTEXT_RATIOS", "15,30,35,20")
+    memory_recent_turns: int = int(os.getenv("MEMORY_RECENT_TURNS", "4"))
+    context_tail_anchor: bool = os.getenv(
+        "CONTEXT_TAIL_ANCHOR", "true").strip().lower() in {"1", "true", "yes"}
     # 关卡 4：Langfuse 是旁路观测，默认关闭；开启需同时给 public / secret key。
     langfuse_enabled: bool = os.getenv(
         "LANGFUSE_ENABLED", "false").strip().lower() in {"1", "true", "yes"}

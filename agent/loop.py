@@ -7,6 +7,9 @@
 `/approve` 之后从断点恢复，**只重放被审批的那一次工具调用**，
 既不重放历史 LLM 决策，也不重放之前已成功的工具。
 传了 `store` 才启用 HITL（demo / eval / bench 不传，保持原有教学行为）。
+
+关卡 9：传了 `memory` 才启用分层记忆/上下文预算，且只替换「送模型的 messages 视图」，
+`ctx.messages` 仍是完整状态，checkpoint 与 tool_call_id 配对不受影响。
 """
 from __future__ import annotations
 
@@ -19,6 +22,7 @@ from . import hitl
 from .checkpoint import CheckpointStore
 from .config import settings
 from .guardrails import Budget, GuardrailViolation, detect_prompt_injection
+from .memory import MemoryContext, context_span_fields
 from .trace import Trace
 
 SYSTEM_PROMPT = """你是数据分析助手，只能基于 sales 表回答问题。
@@ -61,6 +65,7 @@ class _LoopContext:
     resumed: bool = False
     llm_calls: int = 0
     replay: dict[str, Any] = field(default_factory=dict)
+    memory: MemoryContext | None = None
 
     def counters(self) -> dict[str, Any]:
         return hitl.counters_from_budget(self.budget, self.llm_calls)
@@ -77,9 +82,19 @@ class _LoopContext:
         }
 
 
+def _messages_for_llm(ctx: _LoopContext) -> list[dict[str, Any]]:
+    """关卡 9：无记忆时原样返回；有记忆时生成预算内的视图并留一条 context span。"""
+    if ctx.memory is None:
+        return ctx.messages
+    view = ctx.memory.build(ctx.messages)
+    ctx.trace.span("context", impl="loop", **context_span_fields(view.report))
+    return view.messages
+
+
 def run_agent(question: str, llm, executor, trace: Trace | None = None,
               budget: Budget | None = None, *,
-              store: CheckpointStore | None = None) -> dict[str, Any]:
+              store: CheckpointStore | None = None,
+              memory: MemoryContext | None = None) -> dict[str, Any]:
     trace = trace or Trace()
     budget = budget or Budget(settings.max_steps, settings.token_budget)
     messages: list[dict[str, Any]] = [
@@ -97,7 +112,8 @@ def run_agent(question: str, llm, executor, trace: Trace | None = None,
 
     trace.span("run_start", question=question, impl="loop")
     ctx = _LoopContext(run_id=trace.run_id, question=question, messages=messages,
-                       tool_events=[], budget=budget, trace=trace, store=store)
+                       tool_events=[], budget=budget, trace=trace, store=store,
+                       memory=memory)
     return _drive(ctx, llm, executor)
 
 
@@ -109,7 +125,7 @@ def _drive(ctx: _LoopContext, llm, executor, *,
         if calls is None:
             started = time.perf_counter()
             try:
-                resp = llm.complete(ctx.messages)
+                resp = llm.complete(_messages_for_llm(ctx))
             except Exception as exc:
                 ctx.trace.span("llm_error", error=str(exc),
                                latency_ms=round((time.perf_counter() - started) * 1000, 2))
@@ -165,6 +181,7 @@ def _drive(ctx: _LoopContext, llm, executor, *,
                     trace=ctx.trace,
                     approval_result=result,
                     paused_from_resume=ctx.resumed,
+                    memory=ctx.memory.identifiers() if ctx.memory else None,
                 )
 
             ctx.tool_events.append(hitl.event(call, result))
@@ -175,7 +192,8 @@ def _drive(ctx: _LoopContext, llm, executor, *,
     return {"answer": "达到步数上限，已停止。", "error": True, **ctx.base()}
 
 
-def continue_from_checkpoint(plan: hitl.ResumePlan, llm, executor) -> dict[str, Any]:
+def continue_from_checkpoint(plan: hitl.ResumePlan, llm, executor, *,
+                             memory: MemoryContext | None = None) -> dict[str, Any]:
     """关卡 7：从断点恢复后的续跑入口，由 hitl.resume_run 调用。
 
     plan.messages 里已经补好了被审批调用的 tool 响应，因此这里直接进入下一轮
@@ -196,5 +214,6 @@ def continue_from_checkpoint(plan: hitl.ResumePlan, llm, executor) -> dict[str, 
         resumed=True,
         llm_calls=counters["llm_calls"],
         replay=plan.replay,
+        memory=memory,
     )
     return _drive(ctx, llm, executor)

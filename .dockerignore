@@ -20,6 +20,7 @@ bench_results.json
 evals/eval_results*.json
 checkpoints/
 artifacts/
+memory/
 
 # 本地学习与实验资料
 面试.md

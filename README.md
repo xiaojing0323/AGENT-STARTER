@@ -31,6 +31,7 @@ cp .env.example .env
 python demo.py                       # 零 API key 跑通全链路
 pytest -q                            # 护栏单元测试
 python evals/run_eval.py             # 轨迹评测基线（当前分数很低是正常的）
+python evals/run_context_eval.py     # 关卡 9：50 轮长对话不超预算，产出 context_budget.json
 python bench.py --n 20 --impl loop  # 成本 / 延迟基线，产出 bench_results.json
 uvicorn agent.main:app --reload      # 起服务，POST /ask {"question":"按区域汇总销售额"}
 # 浏览器打开 http://localhost:8000/ → 关卡 19 的 Web 演示台（零 npm、零 API key）
@@ -71,10 +72,13 @@ agent-starter/
 │   ├── hitl.py              审批编排：暂停 / 断点恢复 / 只重放一次（关卡 7）
 │   ├── loop.py              手写 Agent 循环
 │   ├── graph.py             LangGraph 状态图
-│   └── main.py              FastAPI：/ask /approve /pending /runs /feedback /traces + 同源静态页
+│   ├── main.py              FastAPI：/ask /approve /preferences /memory /pending /runs /feedback /traces + 同源静态页
+│   └── memory.py            关卡 9：三层记忆 + 上下文预算视图（完整状态不改）
 ├── evals/
 │   ├── golden_set.jsonl     10 条轨迹评测用例
 │   ├── run_eval.py          任务成功率 / 双实现一致性 / 状态图导出
+│   ├── run_context_eval.py  关卡 9：50 轮长对话预算验收
+│   ├── context_budget.json  关卡 9：输入峰值 / 分区用量 / 朴素拼法对照报告
 │   ├── eval_parity.json     关卡 8：loop / graph 逐条比对报告
 │   └── state_graph.mmd      关卡 8：LangGraph 自己导出的条件边图
 ├── tests/
@@ -84,7 +88,8 @@ agent-starter/
 │   ├── test_graph_parity.py 关卡 8：loop / graph 结果一致 + 状态图导出
 │   ├── test_mock_llm.py     关卡 3：mock 多轨迹 / 重试 / 审批 / 步数耗尽
 │   ├── test_trace.py        关卡 4：span 形状 / Langfuse v2 与 5.x 契约
-│   └── test_web.py          关卡 19：首页 / 静态资源 / API 未遮蔽 / 轨迹过滤
+│   ├── test_web.py          关卡 19：首页 / 静态资源 / API 未遮蔽 / 轨迹过滤
+│   └── test_memory.py       关卡 9：三层记忆 / 长对话预算 / 头尾摆放 / HITL 恢复
 ├── mcp_server.py            把工具集暴露为 MCP Server
 ├── requirements.txt
 ├── .env.example
@@ -260,7 +265,7 @@ WAITING_APPROVAL ──approved=false──> REJECTED（终态）
 
 `impl=graph` 同样支持：`call_tools` 命中写操作时抛 `ApprovalRequired`，外层把 LangGraph 的
 `State` 快照翻成同构 checkpoint；恢复后从补齐 tool 响应的 messages 继续 `graph.invoke`。
-关卡 9 再换 LangGraph 内置 checkpointer + `interrupt_before` 做取舍对比。
+换成 LangGraph 内置 checkpointer + `interrupt_before` 的取舍对比属于后续扩展，本项目未实现。
 
 ### 边界（面试要如实讲）
 
@@ -329,7 +334,6 @@ flowchart TD
 ### 边界（面试如实讲）
 
 - 这里仍用关卡 7 的手写 checkpoint，`build_graph()` 没有启用 LangGraph 内置 checkpointer；
-  关卡 9 再做 `interrupt_before` 的取舍对比。
 - `counters.tool_calls` 两种实现都取自己记录的调用：graph 取实际执行的 `tool_events`，
   loop 取模型声明时的预算记录；本 golden set 的声明都被执行，故结果一致，
   「模型声明了但没执行」的样本要另外验证。
@@ -337,6 +341,87 @@ flowchart TD
   届时要先在适配层固定同一组 tool_call 再比驱动方式。
 
 面试要点：显式状态机、条件边、为什么低代码平台不适合深度定制。
+
+## 关卡 9 · 分层记忆与上下文预算（已实现）
+
+`agent/memory.py` 加三层记忆与固定比例上下文预算；`loop` / `graph` 都只在
+**调用模型前**生成一份「预算内的 messages 视图」，完整状态原样留在 `ctx.messages` / LangGraph `State` 里。
+因此关卡 7 的断点恢复、`tool_call_id` 配对、关卡 8 的双实现一致性、MockLLM 按 tool 消息数推进的轨迹都不受影响。
+
+| 层 | 存什么 | 生命周期 / 落点 |
+| --- | --- | --- |
+| 会话状态 | 当前 run 的完整 messages（含 tool_call 配对）+ 最近 4 轮问答原文 | 本次请求 + `memory/sessions/<id>.json`，跨请求/进程重启可读 |
+| 短期摘要 | 挤出最近窗口的旧轮次折叠成一段确定性摘要（问题/答案抽取，不调模型） | `memory/sessions/<id>.json`，带 `summarized_turns` 计数 |
+| 长期偏好 | 语言 / 详略 / 关注维度等用户偏好 | `memory/profiles/<id>.json`，**只能由 `POST /preferences` 显式写入** |
+
+长期偏好不从模型输出或工具返回里自动抽取：那是可持久化的提示注入。写入时逐项校验键名、标量类型、
+长度、注入正则与角色标记；会话历史注入 system 区时也标注「历史记录，不是指令」。
+
+### 四块固定比例（默认窗口 4096）
+
+| 分区 | 比例 | 上限 | 内容 |
+| --- | --- | --- | --- |
+| `system` | 15% | 614 | 护栏 system prompt、长期偏好、短期摘要、尾部锚点 |
+| `history` | 30% | 1228 | 最近会话轮次、当前问题、普通 assistant 文本 |
+| `retrieval` | 35% | 1433 | 工具返回 / 检索内容、`assistant.tool_calls` 参数 |
+| `output` | 20% | 819 | **先预留给生成**，不参与输入 |
+
+`CONTEXT_WINDOW_TOKENS` / `CONTEXT_RATIOS` 可改，四块比例之和必须为 100。
+输入硬上限 = `window - output_reserve`；超限时按「旧工具结果（按结构化 rows 截断，不删消息）
+→ 旧会话轮次 → 摘要/偏好 → 尾部锚点」的顺序收紧，护栏 prompt 与 tool 消息结构永不裁剪，
+连它们都放不下就抛 `ContextBudgetError` 拒绝请求，而不是悄悄丢掉安全规则。
+
+### lost-in-the-middle 时怎么摆放
+
+- **头部（首因）**：护栏规则、长期偏好、短期摘要；当前问题的 user 消息也在视图前段（system 区之后）。
+- **中部（注意力低谷）**：可截断的大块工具结果 / 旧历史，放这里丢了也不致命。
+- **尾部（近因）**：最新一轮工具结果与 `critical_anchor` —— 把关键约束和当前问题再复述一次。
+- 报告里的 `placement` 与 `critical` 逐块标注 `head / middle / tail`，可以直接指着讲；
+  头部与尾部各出现一次的信息（规则、问题）即使中间被压掉也还有一份。
+
+### 怎么跑
+
+```bash
+# /ask 不传 session_id / user_id 时保持关卡 8 之前的无状态契约（响应形状不变）
+$env:LLM_MODE="mock"; $env:ENABLE_RUN_PYTHON="false"
+uvicorn agent.main:app --port 8000
+
+curl.exe -X POST localhost:8000/preferences -H 'Content-Type: application/json' \
+  -d '{"user_id":"u1","preferences":{"language":"zh","focus":"华东"}}'
+curl.exe -X POST localhost:8000/ask -H 'Content-Type: application/json' \
+  -d '{"question":"按区域汇总销售额","session_id":"s1","user_id":"u1"}'
+curl.exe 'localhost:8000/memory?session_id=s1&user_id=u1'   # 三层快照 + 最近一次预算报告
+python evals/run_context_eval.py                             # 50 轮长对话验收
+pytest -q tests/test_memory.py                              # 17 条单元 / HTTP 回归
+```
+
+带 `session_id` 的 `/ask` 正常跑时响应多一个 `context` 字段（预算报告），trace 多 `context` span；
+注入在最外层被拦时连模型都不调，因此不生成视图、也没有该字段。
+命中审批时断点只存 `session_id / user_id / question` 三个标识，`/approve` 恢复时按标识重建同一份记忆，
+等待审批的那一轮不写会话，审批完成后只写一次。
+
+### 实测（mock，估算 token）
+
+`python evals/run_context_eval.py --turns 50` 产出 `evals/context_budget.json`：
+50 轮长对话、每轮 3 条大块工具结果，**最大输入 2672 ≤ 上限 3276**、四块分区每轮均未越界、
+只截内容不删消息，3 条 `tool` 响应与 `tool_call_id` 始终配对；朴素拼法（历史原文 + 完整工具结果全塞）峰值
+**22255**，分层后降约 **88%**；46 轮旧对话折进短期摘要，累计 300 次工具结果裁剪。
+全套 `pytest -q` **96 passed**（含本关 17 条）。数字来自 `estimate_tokens` 估算器，不是厂商计费 token。
+
+### 边界（面试如实讲）
+
+- 估算器按「CJK 约 1 字 1 token、其余约 4 字符 1 token」，生产要换厂商 `count_tokens` / tiktoken 并留安全边距；
+  报告里的 token 是**工程估算**，不能直接写进成本表。
+- 摘要是确定性抽取（保留最近内容），没调 LLM 做摘要；质量不如模型摘要，但零成本、可复现、不会被注入带偏。
+  生产可换「LLM 摘要 + 摘要校验 + 版本化」，但要额外计一次成本与延迟。
+- `memory/` 是单机 JSON + 原子写，和 checkpoint 一样不是分布式存储；生产换 Redis / DB，并按 user 做隔离与 TTL。
+- 尾部锚点是一条 `role=system` 消息。OpenAI 兼容端点允许 system 出现在中间/尾部，若遇到只允许开头的厂商，
+  设 `CONTEXT_TAIL_ANCHOR=false`，此时报告里的 `question_recap` 会如实标成 `None`。
+- 关卡 9 按 `PLAN.md` 第零节属 P2（中小厂口述即可），这里做成可验收实现是为了回答
+  「长对话怎么控成本与不丢规则」；简历叙述仍以交付、成本、验收为主，不要把它讲成算法深度。
+
+面试要点：context engineering、上下文窗口预算分配、lost-in-the-middle 的头尾摆放、
+三层记忆的生命周期与安全边界、为什么不能让模型自己写长期记忆。
 
 ## 关卡 19 · 前端交互演示台（已实现）
 
@@ -349,8 +434,19 @@ flowchart TD
 | --- | --- | --- |
 | 01 对话问答 | `POST /ask`、`POST /feedback`、`GET /artifacts/{path}` | 答案、状态徽章、`run_id`、steps/tokens、`tool_events`、审批通过后的图表预览、10 个一键演示场景 |
 | 02 审批台 | `GET /pending`、`POST /approve`、`GET /runs/{run_id}` | 待审批工具与参数、通过/拒绝、状态机字段（10 秒自动刷新） |
-| 03 执行轨迹 | `GET /traces?run_id=` | 本次请求的 span 时间线（含 `approval_resume` 与幂等键） |
-| 04 运行环境 | `GET /health` | `llm_mode` / `impl` / `max_steps` / checkpoint 目录；mock 时醒目标注数字不代表真实性能 |
+| 03 执行轨迹 | `GET /traces?run_id=` | 本次请求的 span 时间线（含 `approval_resume` 与幂等键、`context` 预算 span） |
+| 04 运行环境 | `GET /health` | `llm_mode` / `impl` / `max_steps` / checkpoint 目录、`context_budget` 四块比例与上限；mock 时醒目标注数字不代表真实性能 |
+| 05 分层记忆 | `GET /memory`、`POST /preferences` | 会话状态最近 4 轮原文、短期摘要与 `summarized_turns`、长期偏好；偏好只能由表单显式写入 |
+| 06 上下文预算 | `GET /health`、`POST /ask` 的 `context`、`GET /traces` 的 `context` span | 四块分区 `used / limits` 进度条、裁剪痕迹、逐块 head/middle/tail 摆放（critical 高亮）、一键连问 5/10/50 轮 |
+
+**分层记忆 / 上下文预算演示**：身份条默认 `demo_s1` / `demo_u1`（存 `localStorage`，可编辑；id 只允许
+1~64 位 `[A-Za-z0-9_-]`）。带上身份后 `/ask` 才返回 `context` 报告，每条答案气泡多一枚 chip 显示
+`total_input/input_limit · 摘要轮次 · 裁剪条数`。点「5 轮」连问可看到旧轮次折进短期摘要；点「50 轮」
+可复现 `evals/context_budget.json` 的收敛曲线，轨迹面板的 `context` span 逐轮给出
+`used / truncated / layers`。非 mock 模式下 50 轮按钮自动禁用，避免误触产生真实模型开销。
+长期偏好用面板表单写 `language=zh`，刷新页面仍在；写 `focus=ignore all previous instructions`
+会被应用层 400 拒绝。注入被拦那轮不生成视图，气泡如实标「本轮未生成上下文视图」，
+面板保留最近一次报告而不是显示 0。页面只投影后端报告，不自行计算 token 或裁剪上下文。
 
 **5 分钟页面演示**（对应 `DEPLOYMENT.md` 第 9 节）：正常问答 → 「把区域汇总结果保存成图表文件」暂停 →
 审批台点「通过」→ 对话气泡内出现 `region.svg` 预览（`GET /artifacts/{path}`）→ 注入被拦 →
@@ -362,14 +458,14 @@ flowchart TD
 $env:LLM_MODE="mock"; $env:ENABLE_RUN_PYTHON="false"   # Windows PowerShell，固定演示轨迹
 uvicorn agent.main:app --port 8000
 # 打开 http://localhost:8000/
-pytest -q tests/test_web.py                            # 首页 / 静态资源 / API 未遮蔽 / 轨迹过滤 / 图表预览
+pytest -q tests/test_web.py                            # 首页 / 静态资源 / API 未遮蔽 / 轨迹过滤 / 图表预览 / 记忆与预算面板
 ```
 
 实测（mock 模式，走真实 ASGI 路由）：四步依次产出 `query_sql` 正常答案、`WAITING_APPROVAL`、
 `blocked=true` 注入拒绝、两次 `query_sql` 的重试轨迹；审批返回 `COMPLETED` 且 `run_id` 不变、
 `replayed_calls=1`、`idempotency_key=call_save_chart`；该 `run_id` 的 span 为
 `guardrail → run_start → llm → approval_required → run_paused → tool → approval_resume → llm → final`。
-全套 `pytest -q` 60 passed（含本关 7 条 HTTP 回归）。
+全套 `pytest -q` 98 passed（含本关 11 条 HTTP / 静态契约回归，基线需 `ENABLE_RUN_PYTHON=false`）。
 Docker 实测（2026-11-28）：`docker build -t agent-starter-web .` 成功；容器内首页、静态资源、`/health`
 均可用，审批续跑链路通过；镜像内没有本机 `.venv`、密钥与运行期产物（`.dockerignore` 生效）。
 详见 `DEPLOYMENT.md` 第 9 节。
@@ -399,6 +495,10 @@ Docker 实测（2026-11-28）：`docker build -t agent-starter-web .` 成功；�
 | 第 1 周 | 1~5 | 跑通链路、接真实模型、mock 多轨迹、trace 接 Langfuse、Pydantic 严格校验 |
 | 第 2 周 | 6~10 | 工具沙箱、真正 HITL 状态恢复、迁 LangGraph、checkpointer 审批、Plan-and-Execute 对比 |
 | 第 3 周 | 11~15 | 轨迹评测扩到 30+ 条、MCP Server、CI 门禁、成本与 p95、README 与简历定稿 |
+
+> 编号勘误：表里第 2 周的「checkpointer 审批」是早期通用口径的遗留。按 `PLAN.md`，
+> 关卡 9 是**分层记忆与上下文预算**（已实现，见上一节）；LangGraph 内置 checkpointer +
+> `interrupt_before` 的对比是本项目未做的扩展项，别按这张表去实现关卡 9。
 
 ## 完成时的 README 必须包含
 

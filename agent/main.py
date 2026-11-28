@@ -14,6 +14,8 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from .checkpoint import (
+    COMPLETED,
+    WAITING,
     CheckpointConflict,
     CheckpointError,
     CheckpointNotFound,
@@ -24,6 +26,7 @@ from .guardrails import GuardrailViolation, detect_prompt_injection
 from .hitl import resume_run
 from .llm import get_llm
 from .loop import run_agent
+from .memory import ContextBudget, MemoryContext, MemoryStore
 from .sandbox import resolve_whitelisted_path
 from .tools import ToolExecutor
 from .trace import Trace
@@ -33,12 +36,21 @@ WEB_DIR = Path(__file__).resolve().parents[1] / "web"
 app = FastAPI(title="Data Agent Starter", version="0.1.0")
 _executor = ToolExecutor()
 _store = CheckpointStore()
+_memory = MemoryStore()  # 关卡 9：sessions/ 与 profiles/ 落盘
 _traces: dict[str, Trace] = {}  # run_id -> Trace，供 /feedback 把 score 挂回同一次 trace
 
 
 class AskRequest(BaseModel):
     question: str
     impl: str | None = None
+    # 关卡 9：不传这两个字段时保持关卡 8 之前的无状态契约（响应形状不变）。
+    session_id: str | None = None
+    user_id: str | None = None
+
+
+class PreferencesRequest(BaseModel):
+    user_id: str
+    preferences: dict[str, object]
 
 
 class ApproveRequest(BaseModel):
@@ -58,36 +70,80 @@ def health() -> dict:
     return {"status": "ok", "llm_mode": settings.llm_mode,
             "impl": settings.agent_impl, "max_steps": settings.max_steps,
             "checkpoint_dir": str(_store.dir),
-            "approval_lease_seconds": _store.lease_seconds}
+            "approval_lease_seconds": _store.lease_seconds,
+            "memory_dir": str(_memory.dir),
+            "context_budget": ContextBudget.from_settings().describe()}
 
 
 @app.post("/ask")
 def ask(req: AskRequest) -> dict:
     impl = req.impl or settings.agent_impl
     trace = Trace()
-    result = _run(req.question, impl, trace)
+    try:
+        memory = (MemoryContext(store=_memory, session_id=req.session_id,
+                                user_id=req.user_id, question=req.question)
+                  if req.session_id or req.user_id else None)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    result = _run(req.question, impl, trace, memory)
     _traces[result["run_id"]] = trace
     if len(_traces) > 1000:  # 教学进程内注册表，留最近 1000 条即可
         _traces.pop(next(iter(_traces)))
+    if memory is not None and memory.last_report is not None:
+        result["context"] = memory.last_report
+    # 只有正常完成的问答才写入会话状态；注入被拦与等待审批的轮次不污染长期记忆。
+    if memory is not None and req.session_id and result.get("answer") \
+            and not result.get("blocked") and result.get("status") != WAITING:
+        _memory.record_turn(req.session_id, req.question, result["answer"],
+                            report=memory.last_report)
     return result
 
 
 @app.post("/approve")
 def approve(req: ApproveRequest) -> dict:
     try:
+        cp = _store.load(req.run_id) or {}
+        ids = cp.get("memory")
         result = resume_run(
             req.run_id, approved=req.approved, store=_store, executor=_executor,
             llm_factory=get_llm, force=req.force,
+            memory_factory=lambda raw: MemoryContext.from_checkpoint(_memory, raw),
         )
     except CheckpointNotFound as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except (CheckpointConflict, CheckpointError) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     # 恢复后沿用同一个 run_id 的 Trace，让 /feedback 挂回同一次请求。
     trace = result.pop("_trace", None)
     if trace is not None:
         _traces[req.run_id] = trace
+    if ids and ids.get("session_id") and result.get("status") == COMPLETED \
+            and result.get("answer"):
+        _memory.record_turn(ids["session_id"], cp.get("question", ""), result["answer"])
     return result
+
+
+@app.post("/preferences")
+def set_preferences(req: PreferencesRequest) -> dict:
+    """关卡 9：长期偏好只能由显式 API 写入，不从模型输出 / 工具返回里自动抽取。"""
+    try:
+        profile = _memory.set_preferences(req.user_id, req.preferences)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"user_id": profile["user_id"], "preferences": profile["preferences"],
+            "updated_at": profile["updated_at"]}
+
+
+@app.get("/memory")
+def memory_snapshot(session_id: str | None = None,
+                    user_id: str | None = None) -> dict:
+    """关卡 9：三层记忆只读快照 + 最近一次上下文预算报告，用于现场验收。"""
+    try:
+        return _memory.snapshot(session_id, user_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @app.get("/pending")
@@ -137,7 +193,8 @@ def traces(limit: int = 30, run_id: str | None = None) -> list[dict]:
     return records[-limit:]
 
 
-def _run(question: str, impl: str, trace: Trace) -> dict:
+def _run(question: str, impl: str, trace: Trace,
+         memory: MemoryContext | None = None) -> dict:
     if detect_prompt_injection(question):
         trace.span("guardrail", event="prompt_injection_blocked", blocked=True)
         return {"answer": "请求中包含疑似注入指令，已拒绝执行。",
@@ -145,8 +202,9 @@ def _run(question: str, impl: str, trace: Trace) -> dict:
     llm = get_llm()
     if impl == "graph":
         from .graph import run_agent_graph
-        return run_agent_graph(question, llm, _executor, trace, store=_store)
-    return run_agent(question, llm, _executor, trace, store=_store)
+        return run_agent_graph(question, llm, _executor, trace, store=_store,
+                               memory=memory)
+    return run_agent(question, llm, _executor, trace, store=_store, memory=memory)
 
 
 # 关卡 19：静态页必须注册在全部 API 路由之后。

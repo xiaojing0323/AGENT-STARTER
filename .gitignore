@@ -13,6 +13,7 @@ bench_results.json
 evals/eval_results*.json
 checkpoints/
 artifacts/
+memory/
 面试.md
 llm_local/
 video_api_demo/

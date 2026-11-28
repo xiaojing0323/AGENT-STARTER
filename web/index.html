@@ -14,7 +14,7 @@
       <span class="brand-mark" aria-hidden="true">DA</span>
       <div>
         <h1>Data Agent 演示台</h1>
-        <p class="brand-sub">关卡 19 · 同步 Web UI · 护栏与审批判断仍在应用层</p>
+        <p class="brand-sub">关卡 19 · 同步 Web UI · 分层记忆与上下文预算可视化 · 护栏与审批判断仍在应用层</p>
       </div>
     </div>
     <div class="topbar-right">
@@ -37,6 +37,17 @@
             <option value="graph">graph</option>
           </select>
         </label>
+      </div>
+
+      <div class="identity-bar">
+        <label class="identity-field">session_id
+          <input id="session-input" type="text" maxlength="64" spellcheck="false" autocomplete="off" />
+        </label>
+        <label class="identity-field">user_id
+          <input id="user-input" type="text" maxlength="64" spellcheck="false" autocomplete="off" />
+        </label>
+        <button id="identity-new" class="btn btn-ghost btn-sm" type="button">新开会话</button>
+        <span class="hint">带上身份后 /ask 才生成 context 预算报告；仅允许 1~64 位字母、数字、下划线、连字符</span>
       </div>
 
       <div class="scenarios">
@@ -94,9 +105,73 @@
         <p class="note">本页为同步 UI，未实现 SSE 流式。审批是两次 HTTP 请求，靠同一个 run_id 与 checkpoint 串联；页面只做状态投影，不承载护栏或审批判断。</p>
       </section>
     </aside>
+
+    <div class="wide">
+      <section class="panel" aria-labelledby="memory-title">
+        <div class="panel-head">
+          <div>
+            <h2 id="memory-title"><span class="num">05</span> 分层记忆</h2>
+            <p class="panel-sub">GET /memory?session_id=&amp;user_id= · POST /preferences</p>
+          </div>
+          <button id="refresh-memory" class="btn btn-ghost" type="button">刷新</button>
+        </div>
+        <div id="memory-counts" class="memory-counts"></div>
+        <div class="layers">
+          <div class="layer">
+            <div class="layer-head"><h3>① 会话状态</h3><span id="layer-session-meta" class="hint"></span></div>
+            <div id="layer-session" class="layer-body"></div>
+          </div>
+          <div class="layer">
+            <div class="layer-head"><h3>② 短期摘要</h3><span id="layer-summary-meta" class="hint"></span></div>
+            <div id="layer-summary" class="layer-body"></div>
+          </div>
+          <div class="layer">
+            <div class="layer-head"><h3>③ 长期偏好</h3><span class="hint">跨会话 · 只能显式写入</span></div>
+            <div id="layer-prefs" class="layer-body kv-list kv-list-tight"></div>
+          </div>
+        </div>
+        <form id="pref-form" class="pref-form">
+          <input id="pref-key" type="text" maxlength="32" pattern="[a-z][a-z0-9_]{0,31}" placeholder="key，如 language" required />
+          <input id="pref-value" type="text" maxlength="200" placeholder="value，如 zh" required />
+          <button id="pref-save" class="btn btn-primary btn-sm" type="submit">显式写入</button>
+        </form>
+        <p class="note">长期偏好只由 POST /preferences 显式写入，不从回答或工具返回中自动抽取；逐条写入会合并保留其他偏好，删除按整组回写；含注入指令的值会被应用层拒绝。</p>
+      </section>
+
+      <section class="panel" aria-labelledby="budget-title">
+        <div class="panel-head">
+          <div>
+            <h2 id="budget-title"><span class="num">06</span> 上下文预算</h2>
+            <p class="panel-sub">GET /health · POST /ask 的 context 报告 · GET /traces 的 context span</p>
+          </div>
+          <button id="refresh-budget" class="btn btn-ghost" type="button">刷新</button>
+        </div>
+        <div id="budget-summary" class="kv-list kv-list-tight"></div>
+        <div class="budget-section">
+          <div class="block-title">分区用量 <span class="hint">used / limits · output 先预留，不参与输入</span></div>
+          <div id="budget-bars" class="budget-bars"></div>
+        </div>
+        <div class="budget-section">
+          <div class="block-title">裁剪痕迹 <span class="hint">按「旧工具结果 → 旧轮次 → 摘要 → 锚点」顺序收紧</span></div>
+          <div id="budget-truncated" class="trunc-chips"></div>
+        </div>
+        <div class="budget-section">
+          <div class="block-title">逐块摆放 <span class="hint">head 首因 / middle 注意力低谷 / tail 近因 · 高亮为 critical</span></div>
+          <div id="budget-placement" class="placement"></div>
+        </div>
+        <div class="budget-actions">
+          <span class="hint">一键连问（观察 total_input 收敛、摘要轮次上涨）：</span>
+          <button id="drill-5" class="btn btn-ghost btn-sm drill" type="button">5 轮</button>
+          <button id="drill-10" class="btn btn-ghost btn-sm drill" type="button">10 轮</button>
+          <button id="drill-50" class="btn btn-ghost btn-sm drill" type="button">50 轮</button>
+          <span id="drill-status" class="hint">—</span>
+        </div>
+        <p class="note">报告里的 token 来自 estimate_tokens 估算器（CJK 约 1 字 1 token），不是厂商计费 token。页面只投影后端报告，不自行计算或裁剪上下文。</p>
+      </section>
+    </div>
   </main>
 
-  <footer class="footer">Data Agent Starter · 前端只是状态机投影 · 工具与模型输出一律以 textContent 渲染</footer>
+  <footer class="footer">Data Agent Starter · 前端只是状态机投影 · 三层记忆与上下文预算由应用层裁决 · 不可信内容一律以 textContent 渲染</footer>
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 </body>
 </html>

@@ -21,6 +21,7 @@ from .checkpoint import CheckpointStore
 from .config import settings
 from .guardrails import GuardrailViolation, detect_prompt_injection
 from .loop import SYSTEM_PROMPT
+from .memory import MemoryContext, context_span_fields
 from .trace import Trace
 
 
@@ -42,10 +43,18 @@ def _to_call(raw: dict[str, Any]) -> dict[str, Any]:
     return {"id": raw.get("id", ""), "name": fn.get("name", ""), "args": args}
 
 
-def build_graph(llm, executor, trace: Trace, *, store: CheckpointStore | None = None):
+def build_graph(llm, executor, trace: Trace, *, store: CheckpointStore | None = None,
+                memory: MemoryContext | None = None):
     def call_model(state: State) -> dict[str, Any]:
         started = time.perf_counter()
-        resp = llm.complete(state["messages"])
+        if memory is None:
+            prompt = state["messages"]
+        else:
+            # 关卡 9：State 里的完整 messages 不动，只把预算内视图交给模型。
+            view = memory.build(state["messages"])
+            trace.span("context", impl="graph", **context_span_fields(view.report))
+            prompt = view.messages
+        resp = llm.complete(prompt)
         llm_latency_ms = round((time.perf_counter() - started) * 1000, 2)
         if resp.tool_calls:
             msg = {
@@ -125,13 +134,14 @@ def build_graph(llm, executor, trace: Trace, *, store: CheckpointStore | None = 
     builder.add_conditional_edges("call_model", route,
                                   {"tools": "call_tools", "end": END})
     builder.add_edge("call_tools", "call_model")
-    # TODO(关卡 9): 换成 LangGraph 内置 checkpointer + interrupt_before，
-    # 与这里手写的 checkpoint 状态机做一次取舍对比。
+    # 扩展项：LangGraph 内置 checkpointer + interrupt_before，与关卡 7 手写 checkpoint 状态机的取舍对比。
+    # 由上面的 memory 视图实现；这里仍保持手写断点，避免两套状态机混用。
     return builder.compile()
 
 
 def run_agent_graph(question: str, llm, executor, trace: Trace | None = None, *,
-                    store: CheckpointStore | None = None):
+                    store: CheckpointStore | None = None,
+                    memory: MemoryContext | None = None):
     trace = trace or Trace()
     # 护栏必须与手写 loop 一致：切换实现不能悄悄少一层防护。
     if detect_prompt_injection(question):
@@ -141,7 +151,7 @@ def run_agent_graph(question: str, llm, executor, trace: Trace | None = None, *,
                 "tokens": 0, **trace.summary()}
     trace.span("guardrail", event="prompt_injection_check", blocked=False)
     trace.span("run_start", question=question, impl="graph")
-    graph = build_graph(llm, executor, trace, store=store)
+    graph = build_graph(llm, executor, trace, store=store, memory=memory)
     initial: State = {
         "messages": [
             {"role": "system", "content": SYSTEM_PROMPT},
@@ -163,6 +173,7 @@ def run_agent_graph(question: str, llm, executor, trace: Trace | None = None, *,
             counters=exc.counters, pending_call=exc.pending_call,
             remaining_calls=exc.remaining_calls, trace=trace,
             approval_result=exc.approval_result,
+            memory=memory.identifiers() if memory else None,
         )
     # TODO(关卡 10): 增加 plan 节点，实现 Plan-and-Execute，
     # 并在同一 golden set 上与 ReAct 做任务成功率 / 平均步数对比。
@@ -185,9 +196,10 @@ def run_agent_graph(question: str, llm, executor, trace: Trace | None = None, *,
     }
 
 
-def continue_from_checkpoint(plan: hitl.ResumePlan, llm, executor) -> dict[str, Any]:
+def continue_from_checkpoint(plan: hitl.ResumePlan, llm, executor, *,
+                             memory: MemoryContext | None = None) -> dict[str, Any]:
     """关卡 7：graph 的断点续跑入口，由 hitl.resume_run 调用。"""
-    graph = build_graph(llm, executor, plan.trace, store=plan.store)
+    graph = build_graph(llm, executor, plan.trace, store=plan.store, memory=memory)
     initial: State = {
         "messages": list(plan.messages),
         "steps": plan.counters["steps"],
@@ -205,6 +217,7 @@ def continue_from_checkpoint(plan: hitl.ResumePlan, llm, executor) -> dict[str, 
             counters=exc.counters, pending_call=exc.pending_call,
             remaining_calls=exc.remaining_calls, trace=plan.trace,
             approval_result=exc.approval_result, paused_from_resume=True,
+            memory=memory.identifiers() if memory else None,
         )
     answer = final["messages"][-1].get("content", "")
     plan.trace.span("final", answer=answer, latency_ms=plan.trace.elapsed_ms())

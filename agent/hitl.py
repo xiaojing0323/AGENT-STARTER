@@ -1,7 +1,7 @@
 """关卡 7：HITL 审批编排（暂停 → 落 checkpoint → 断点恢复 → 只重放一次）。
 
 这是 loop 与 graph 两种实现共用的编排层，刻意不依赖 LangGraph，
-这样关卡 7 可以先把手写循环的状态机讲清楚，关卡 9 再换内置 checkpointer。
+这样关卡 7 可以先把手写循环的状态机讲清楚；内置 checkpointer 的对比留作扩展。
 
 断点里存的是「能精确恢复到调用现场的最小状态」：
 messages（含尚未补齐 tool 响应的 assistant tool_calls）、tool_events、预算计数器、
@@ -97,6 +97,7 @@ def pause(
     trace: Trace,
     approval_result: dict[str, Any],
     paused_from_resume: bool = False,
+    memory: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """把审批断点原子落盘，并返回一个明确的 WAITING_APPROVAL 响应。"""
     previous = store.load(run_id) or {}
@@ -122,6 +123,9 @@ def pause(
         "idempotency_key": None,
         "result": None,
     }
+    # 关卡 9：只存重建所需标识；同一 run 多次暂停时沿用 previous 里的值。
+    if memory is not None:
+        record["memory"] = memory
     store.save(record)
     trace.span(
         "run_paused",
@@ -258,6 +262,7 @@ def prepare(store: CheckpointStore, run_id: str, *, approved: bool,
                 messages=messages, tool_events=tool_events, counters=counters,
                 pending_call=rem, remaining_calls=remaining[idx + 1:],
                 trace=trace, approval_result=rem_result, paused_from_resume=True,
+                memory=cp.get("memory"),
             )
             break
         messages.append(tool_message(rem, rem_result))
@@ -289,7 +294,7 @@ def finish(store: CheckpointStore, run_id: str, result: dict[str, Any]) -> dict[
 
 def resume_run(run_id: str, *, approved: bool, store: CheckpointStore,
                executor, llm_factory=None, llm=None,
-               force: bool = False) -> dict[str, Any]:
+               memory_factory=None, force: bool = False) -> dict[str, Any]:
     """`/approve` 的唯一入口：按断点里的 impl 分派到 loop / graph 的续跑函数。"""
     prepared = prepare(store, run_id, approved=approved, executor=executor, force=force)
     if isinstance(prepared, dict):  # 审批被拒绝
@@ -306,7 +311,10 @@ def resume_run(run_id: str, *, approved: bool, store: CheckpointStore,
         model = llm if llm is not None else (
             llm_factory() if llm_factory is not None else _default_llm()
         )
-        result = continue_from_checkpoint(plan, model, executor)
+        # 关卡 9：按断点里的 session/user 标识重建同一份记忆，恢复后仍有预算视图。
+        memory = (memory_factory(plan.checkpoint.get("memory"))
+                  if memory_factory is not None else None)
+        result = continue_from_checkpoint(plan, model, executor, memory=memory)
     except Exception as exc:
         store.mark(run_id, FAILED, error=str(exc))
         raise
