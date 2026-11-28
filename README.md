@@ -74,11 +74,16 @@ agent-starter/
 │   └── main.py              FastAPI：/ask /approve /pending /runs /feedback /traces + 同源静态页
 ├── evals/
 │   ├── golden_set.jsonl     10 条轨迹评测用例
-│   └── run_eval.py          任务成功率 / 工具准确率 / 审批正确率
+│   ├── run_eval.py          任务成功率 / 双实现一致性 / 状态图导出
+│   ├── eval_parity.json     关卡 8：loop / graph 逐条比对报告
+│   └── state_graph.mmd      关卡 8：LangGraph 自己导出的条件边图
 ├── tests/
 │   ├── test_guardrails.py   护栏回归测试
 │   ├── test_sandbox.py      工具沙箱测试：路径白名单 / 审批副作用 / 子进程隔离
 │   ├── test_approval.py     关卡 7：审批恢复 / 幂等 / 抢占 / graph 恢复 / HTTP 回归
+│   ├── test_graph_parity.py 关卡 8：loop / graph 结果一致 + 状态图导出
+│   ├── test_mock_llm.py     关卡 3：mock 多轨迹 / 重试 / 审批 / 步数耗尽
+│   ├── test_trace.py        关卡 4：span 形状 / Langfuse v2 与 5.x 契约
 │   └── test_web.py          关卡 19：首页 / 静态资源 / API 未遮蔽 / 轨迹过滤
 ├── mcp_server.py            把工具集暴露为 MCP Server
 ├── requirements.txt
@@ -268,6 +273,70 @@ WAITING_APPROVAL ──approved=false──> REJECTED（终态）
 面试要点：不可逆动作的人工确认、暂停/恢复/抢占中断、状态持久化。
 「审批后不能重跑整个任务」由 checkpointer + 幂等键 + `tool_call_id` 配对三者共同保证，
 缺任何一个都会出现重复副作用，或模型看不到工具结果而反复调用。
+
+## 关卡 8 · 迁到 LangGraph（已实现）
+
+`AGENT_IMPL=graph` 切换状态图实现；`demo.py`、`bench.py`、`/ask` 都走同一个开关，
+业务侧的 llm / executor / trace / 护栏不变，只有驱动方式从 `for` 循环变成 StateGraph。
+
+```bash
+$env:LLM_MODE="mock"; $env:LANGFUSE_ENABLED="false"; $env:MOCK_TRAJECTORY=""
+$env:AGENT_IMPL="graph"; python demo.py "按区域汇总销售额"   # 切实现跑一次
+python evals/run_eval.py --impl both                       # 同一 golden set 双实现对比
+pytest -q tests/test_graph_parity.py                       # 一致性 + 状态图回归
+```
+
+**实测（mock，10 条 golden set）**：loop 与 graph 的五项指标完全相同 ——
+任务成功 1.0、工具选择 1.0、审批正确率 1.0、注入拦截 1.0、平均 1.9 步；
+逐条比对 `answer / steps / tokens / tool_events / blocked / error` 共 **10/10 identical，0 差异**。
+报告在 `evals/eval_parity.json`；不带参数跑 `evals/run_eval.py` 仍是原来的 loop 基线，
+`--impl graph` 只跑 graph。迁移中修掉了两处「悄悄不一致」：graph 正常完成路径原来不返回
+`counters`；护栏错误的 observation 少「护栏拦截：」前缀，会让 q02 的重试轨迹与 loop 不同。
+现在两种实现的响应契约对齐（注入拦截分支也都返回 `tokens=0`），否则上层根本无法无感切换。
+
+### 状态图（代码同源导出）
+
+`--impl both` 会调用 `graph.get_graph().draw_mermaid()` 写到 `evals/state_graph.mmd`，
+不是手画的示意图：
+
+```mermaid
+flowchart TD
+    __start__ --> call_model
+    call_model -. tools .-> call_tools
+    call_model -. end .-> __end__
+    call_tools --> call_model
+```
+
+`route()` 读最后一条消息：有 `tool_calls` 且未超步数 → `tools` 节点；否则 → 结束。
+`call_model` 用 `operator.add` 聚合 messages / tool_events，节点只返回增量，不就地改全局状态。
+
+### 三条取舍理由
+
+1. **显式状态换来可持久化，但换来 schema 耦合**：loop 把 `messages / budget / tool_events`
+   塞进 `_LoopContext`，暂停时手工翻成 checkpoint；StateGraph 把状态写进 `TypedDict`，
+   节点输入输出都是增量 patch，关卡 7 的 graph 断点恢复直接复用同一份 State。
+   代价是 State 一改，所有节点、reducer 与 checkpoint 都要跟着改；两轮问答的小场景反而多一层样板。
+2. **条件边可视、可插断点，但调试栈更深**：`tools/end` 是图上的一条边，能被 Mermaid 导出，
+   审批断点也能插在节点前，评审时可以直接指着图讲控制流；loop 的 `for + while` 只能靠读代码。
+   代价是要先理解「节点返回什么 key → reducer 怎么合并 → 条件边读到哪条消息」，
+   一次 `invoke()` 的调用栈比手写循环深，出错时框架内部栈也更长。
+3. **不用低代码拖拽平台，且在简单场景换回 loop**：护栏、幂等键、审批状态机、SQL 白名单都要和
+   `ToolExecutor` 共享 Python 对象，拖拽平台只能生成「看起来一样的节点」，很难把
+   `executor.execute(idempotency_key=call.id)` 这种约定塞进节点，也做不了 golden set 回归与本地单测。
+   反过来，如果任务只是固定几步的 API 编排、不需要自定义审批 / 幂等 / 评测，就用 loop 甚至纯函数 pipeline：
+   少一个依赖、少一层抽象、栈更好读。选型的分界线是「控制流是否需要被观测和干预」，不是「哪个更流行」。
+
+### 边界（面试如实讲）
+
+- 这里仍用关卡 7 的手写 checkpoint，`build_graph()` 没有启用 LangGraph 内置 checkpointer；
+  关卡 9 再做 `interrupt_before` 的取舍对比。
+- `counters.tool_calls` 两种实现都取自己记录的调用：graph 取实际执行的 `tool_events`，
+  loop 取模型声明时的预算记录；本 golden set 的声明都被执行，故结果一致，
+  「模型声明了但没执行」的样本要另外验证。
+- 一致性结论只在 mock 轨迹下成立：mock 固定了模型输出，换真实模型后两边可能各自漂移，
+  届时要先在适配层固定同一组 tool_call 再比驱动方式。
+
+面试要点：显式状态机、条件边、为什么低代码平台不适合深度定制。
 
 ## 关卡 19 · 前端交互演示台（已实现）
 

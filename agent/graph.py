@@ -87,7 +87,10 @@ def build_graph(llm, executor, trace: Trace, *, store: CheckpointStore | None = 
             try:
                 result = executor.execute(call["name"], call["args"], trace=trace,
                                           idempotency_key=call.get("id"))
-            except (GuardrailViolation, json.JSONDecodeError) as exc:
+            except GuardrailViolation as exc:
+                # 与手写 loop 同文案：错误作为 observation 回灌，模型才能自纠。
+                result = {"status": "ERROR", "error": f"护栏拦截：{exc}"}
+            except json.JSONDecodeError as exc:
                 result = {"status": "ERROR", "error": str(exc)}
             if result.get("status") == "NEEDS_APPROVAL" and store is not None:
                 # 节点不能自己返回「半个状态」：交给外层统一落 checkpoint。
@@ -165,11 +168,19 @@ def run_agent_graph(question: str, llm, executor, trace: Trace | None = None, *,
     # 并在同一 golden set 上与 ReAct 做任务成功率 / 平均步数对比。
     answer = final["messages"][-1].get("content", "")
     trace.span("final", answer=answer, latency_ms=trace.elapsed_ms())
+    # 关卡 8：与 loop 保持同一响应契约；断点恢复路径的 counters 也用 tool_events 汇总。
+    counters = {
+        "steps": final["steps"],
+        "tokens": final["tokens"],
+        "tool_calls": [e["name"] for e in final["tool_events"]],
+        "llm_calls": final["llm_calls"],
+    }
     return {
         "answer": answer,
         "tool_events": final["tool_events"],
         "steps": final["steps"],
         "tokens": final["tokens"],
+        "counters": counters,
         **trace.summary(),
     }
 

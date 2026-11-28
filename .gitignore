@@ -5,6 +5,7 @@ __pycache__/
 .env
 traces*.jsonl
 eval_traces.jsonl
+eval_traces_*.jsonl
 mcp_traces.jsonl
 test_traces.jsonl
 bench_traces.jsonl

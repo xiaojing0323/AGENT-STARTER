@@ -90,7 +90,8 @@ def run_agent(question: str, llm, executor, trace: Trace | None = None,
     if detect_prompt_injection(question):
         trace.span("guardrail", event="prompt_injection_blocked", blocked=True)
         return {"answer": "请求中包含疑似注入指令，已拒绝执行。",
-                "blocked": True, "tool_events": [], "steps": 0, **trace.summary()}
+                "blocked": True, "tool_events": [], "steps": 0,
+                "tokens": 0, **trace.summary()}
     # 通过也要留 span：一次请求才能同时看到 guardrail / llm / tool / final 四类。
     trace.span("guardrail", event="prompt_injection_check", blocked=False)
 

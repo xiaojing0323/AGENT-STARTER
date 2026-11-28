@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="420" viewBox="0 0 760 420" role="img" aria-label="LangGraph 状态图">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#6b7280"/>
+    </marker>
+    <marker id="arrow-dash" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#7c3aed"/>
+    </marker>
+  </defs>
+  <rect width="760" height="420" fill="#fafafa"/>
+  <text x="380" y="38" text-anchor="middle" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="19" font-weight="600" fill="#111827">LangGraph 状态图（evals/state_graph.mmd）</text>
+  <text x="380" y="62" text-anchor="middle" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="12" fill="#6b7280">实线 = 固定边，虚线 = 条件边</text>
+
+  <path d="M 170 160 L 258 160" fill="none" stroke="#6b7280" stroke-width="2" marker-end="url(#arrow)"/>
+  <text x="214" y="150" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#4b5563">start</text>
+
+  <path d="M 438 150 C 490 118 530 118 570 150" fill="none" stroke="#7c3aed" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#arrow-dash)"/>
+  <text x="504" y="112" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" font-weight="600" fill="#7c3aed">tools</text>
+
+  <path d="M 570 190 C 530 240 490 240 438 190" fill="none" stroke="#6b7280" stroke-width="2" marker-end="url(#arrow)"/>
+  <text x="504" y="238" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#4b5563">loop</text>
+
+  <path d="M 348 190 L 348 288" fill="none" stroke="#7c3aed" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#arrow-dash)"/>
+  <text x="362" y="246" text-anchor="start" font-family="Segoe UI, sans-serif" font-size="12" font-weight="600" fill="#7c3aed">end</text>
+
+  <rect x="70" y="138" width="100" height="44" rx="22" fill="#e5e7eb" stroke="#9ca3af" stroke-width="1.5"/>
+  <text x="120" y="165" text-anchor="middle" font-family="Consolas, monospace" font-size="14" fill="#111827">__start__</text>
+
+  <rect x="258" y="130" width="180" height="60" rx="10" fill="#ede9fe" stroke="#7c3aed" stroke-width="2"/>
+  <text x="348" y="166" text-anchor="middle" font-family="Consolas, monospace" font-size="16" font-weight="600" fill="#4c1d95">call_model</text>
+
+  <rect x="570" y="130" width="180" height="60" rx="10" fill="#dbeafe" stroke="#2563eb" stroke-width="2"/>
+  <text x="660" y="166" text-anchor="middle" font-family="Consolas, monospace" font-size="16" font-weight="600" fill="#1e3a8a">call_tools</text>
+
+  <rect x="298" y="288" width="100" height="44" rx="22" fill="#e5e7eb" stroke="#9ca3af" stroke-width="1.5"/>
+  <text x="348" y="315" text-anchor="middle" font-family="Consolas, monospace" font-size="14" fill="#111827">__end__</text>
+
+  <text x="380" y="380" text-anchor="middle" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="12" fill="#6b7280">route()：有 tool_calls 且未超步数 → tools；否则 → end</text>
+</svg>

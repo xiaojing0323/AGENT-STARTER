@@ -141,7 +141,7 @@ def _run(question: str, impl: str, trace: Trace) -> dict:
     if detect_prompt_injection(question):
         trace.span("guardrail", event="prompt_injection_blocked", blocked=True)
         return {"answer": "请求中包含疑似注入指令，已拒绝执行。",
-                "blocked": True, "tool_events": [], **trace.summary()}
+                "blocked": True, "tool_events": [], "tokens": 0, **trace.summary()}
     llm = get_llm()
     if impl == "graph":
         from .graph import run_agent_graph
