@@ -250,12 +250,15 @@ class LangfuseBackend:
 
 class Trace:
     def __init__(self, run_id: str | None = None, path: str | None = None, *,
+                 elapsed_offset_ms: float = 0.0,
                  langfuse_client: Any | None = None,
                  backends: list[Any] | None = None) -> None:
         self.run_id = run_id or uuid.uuid4().hex[:12]
         self.path = path or settings.trace_path
-        self._t0 = time.perf_counter()
-        self._last_ms = 0.0
+        # 关卡 7：审批恢复会新建 Trace 对象，但沿用同一个 run_id。
+        # 把时间轴对齐到暂停点，span 的 ts_ms 才不会从 0 重新开始。
+        self._t0 = time.perf_counter() - float(elapsed_offset_ms) / 1000
+        self._last_ms = float(elapsed_offset_ms)
         self.backends = list(backends) if backends is not None else [JsonlBackend(self.path)]
         self.langfuse_trace_id: str | None = None
         if backends is None and (langfuse_client is not None or settings.langfuse_enabled):

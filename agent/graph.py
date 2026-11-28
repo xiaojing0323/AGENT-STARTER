@@ -2,6 +2,10 @@
 
 与手写 loop 的差异：状态显式、可持久化、条件边可视、能在节点前插入审批断点。
 这里给的是可运行的最小图，进阶改造留作关卡，不要照抄当成自己的实现。
+
+关卡 7：call_tools 命中 NEEDS_APPROVAL 时抛 ApprovalRequired，由外层把
+LangGraph 的 State 快照翻成与 loop 同构的 checkpoint；恢复时复用同一套
+`hitl.prepare`（重放一次审批调用）后，从补齐 tool 响应的 messages 继续 invoke。
 """
 from __future__ import annotations
 
@@ -12,6 +16,8 @@ from typing import Annotated, Any, TypedDict
 
 from langgraph.graph import END, START, StateGraph
 
+from . import hitl
+from .checkpoint import CheckpointStore
 from .config import settings
 from .guardrails import GuardrailViolation, detect_prompt_injection
 from .loop import SYSTEM_PROMPT
@@ -22,10 +28,21 @@ class State(TypedDict):
     messages: Annotated[list[dict[str, Any]], operator.add]
     steps: int
     tokens: int
+    llm_calls: int
     tool_events: Annotated[list[dict[str, Any]], operator.add]
 
 
-def build_graph(llm, executor, trace: Trace):
+def _to_call(raw: dict[str, Any]) -> dict[str, Any]:
+    """把 OpenAI 格式的 tool_call 转成 loop / checkpoint 通用的结构。"""
+    fn = raw.get("function", {})
+    try:
+        args = json.loads(fn.get("arguments") or "{}")
+    except json.JSONDecodeError:
+        args = {}
+    return {"id": raw.get("id", ""), "name": fn.get("name", ""), "args": args}
+
+
+def build_graph(llm, executor, trace: Trace, *, store: CheckpointStore | None = None):
     def call_model(state: State) -> dict[str, Any]:
         started = time.perf_counter()
         resp = llm.complete(state["messages"])
@@ -56,6 +73,7 @@ def build_graph(llm, executor, trace: Trace):
             "messages": [msg],
             "steps": state["steps"] + 1,
             "tokens": state["tokens"] + resp.input_tokens + resp.output_tokens,
+            "llm_calls": state.get("llm_calls", 0) + 1,
             "tool_events": [],
         }
 
@@ -63,20 +81,32 @@ def build_graph(llm, executor, trace: Trace):
         last = state["messages"][-1]
         out_msgs: list[dict[str, Any]] = []
         events: list[dict[str, Any]] = []
-        for call in last.get("tool_calls", []):
-            fn = call["function"]
+        raw_calls = last.get("tool_calls", [])
+        for idx, raw in enumerate(raw_calls):
+            call = _to_call(raw)
             try:
-                args = json.loads(fn["arguments"])
-                result = executor.execute(fn["name"], args, trace=trace,
-                                          idempotency_key=call["id"])
+                result = executor.execute(call["name"], call["args"], trace=trace,
+                                          idempotency_key=call.get("id"))
             except (GuardrailViolation, json.JSONDecodeError) as exc:
                 result = {"status": "ERROR", "error": str(exc)}
-            events.append({"name": fn["name"], "result": result})
-            out_msgs.append({
-                "role": "tool",
-                "tool_call_id": call["id"],
-                "content": json.dumps(result, ensure_ascii=False),
-            })
+            if result.get("status") == "NEEDS_APPROVAL" and store is not None:
+                # 节点不能自己返回「半个状态」：交给外层统一落 checkpoint。
+                raise hitl.ApprovalRequired(
+                    messages=state["messages"] + out_msgs,
+                    tool_events=state["tool_events"] + events
+                    + [hitl.event(call, result, approval_required=True)],
+                    counters={
+                        "steps": state["steps"],
+                        "tokens": state["tokens"],
+                        "llm_calls": state.get("llm_calls", 0),
+                        "tool_calls": [e["name"] for e in state["tool_events"] + events],
+                    },
+                    pending_call=call,
+                    remaining_calls=[_to_call(r) for r in raw_calls[idx + 1:]],
+                    approval_result=result,
+                )
+            events.append(hitl.event(call, result))
+            out_msgs.append(hitl.tool_message(call, result))
         return {"messages": out_msgs, "tool_events": events}
 
     def route(state: State) -> str:
@@ -92,11 +122,13 @@ def build_graph(llm, executor, trace: Trace):
     builder.add_conditional_edges("call_model", route,
                                   {"tools": "call_tools", "end": END})
     builder.add_edge("call_tools", "call_model")
-    # TODO(关卡 9): 用 checkpointer + interrupt_before 实现真正的 HITL 审批。
+    # TODO(关卡 9): 换成 LangGraph 内置 checkpointer + interrupt_before，
+    # 与这里手写的 checkpoint 状态机做一次取舍对比。
     return builder.compile()
 
 
-def run_agent_graph(question: str, llm, executor, trace: Trace | None = None):
+def run_agent_graph(question: str, llm, executor, trace: Trace | None = None, *,
+                    store: CheckpointStore | None = None):
     trace = trace or Trace()
     # 护栏必须与手写 loop 一致：切换实现不能悄悄少一层防护。
     if detect_prompt_injection(question):
@@ -106,7 +138,7 @@ def run_agent_graph(question: str, llm, executor, trace: Trace | None = None):
                 "tokens": 0, **trace.summary()}
     trace.span("guardrail", event="prompt_injection_check", blocked=False)
     trace.span("run_start", question=question, impl="graph")
-    graph = build_graph(llm, executor, trace)
+    graph = build_graph(llm, executor, trace, store=store)
     initial: State = {
         "messages": [
             {"role": "system", "content": SYSTEM_PROMPT},
@@ -114,9 +146,21 @@ def run_agent_graph(question: str, llm, executor, trace: Trace | None = None):
         ],
         "steps": 0,
         "tokens": 0,
+        "llm_calls": 0,
         "tool_events": [],
     }
-    final = graph.invoke(initial)
+    try:
+        final = graph.invoke(initial)
+    except hitl.ApprovalRequired as exc:
+        if store is None:  # 没有 checkpointer 时不该抛审批异常，直接暴露 bug
+            raise
+        return hitl.pause(
+            store, run_id=trace.run_id, question=question, impl="graph",
+            messages=exc.messages, tool_events=exc.tool_events,
+            counters=exc.counters, pending_call=exc.pending_call,
+            remaining_calls=exc.remaining_calls, trace=trace,
+            approval_result=exc.approval_result,
+        )
     # TODO(关卡 10): 增加 plan 节点，实现 Plan-and-Execute，
     # 并在同一 golden set 上与 ReAct 做任务成功率 / 平均步数对比。
     answer = final["messages"][-1].get("content", "")
@@ -127,4 +171,47 @@ def run_agent_graph(question: str, llm, executor, trace: Trace | None = None):
         "steps": final["steps"],
         "tokens": final["tokens"],
         **trace.summary(),
+    }
+
+
+def continue_from_checkpoint(plan: hitl.ResumePlan, llm, executor) -> dict[str, Any]:
+    """关卡 7：graph 的断点续跑入口，由 hitl.resume_run 调用。"""
+    graph = build_graph(llm, executor, plan.trace, store=plan.store)
+    initial: State = {
+        "messages": list(plan.messages),
+        "steps": plan.counters["steps"],
+        "tokens": plan.counters["tokens"],
+        "llm_calls": plan.counters["llm_calls"],
+        "tool_events": list(plan.tool_events),
+    }
+    try:
+        final = graph.invoke(initial)
+    except hitl.ApprovalRequired as exc:
+        return hitl.pause(
+            plan.store, run_id=plan.checkpoint["run_id"],
+            question=plan.checkpoint["question"], impl="graph",
+            messages=exc.messages, tool_events=exc.tool_events,
+            counters=exc.counters, pending_call=exc.pending_call,
+            remaining_calls=exc.remaining_calls, trace=plan.trace,
+            approval_result=exc.approval_result, paused_from_resume=True,
+        )
+    answer = final["messages"][-1].get("content", "")
+    plan.trace.span("final", answer=answer, latency_ms=plan.trace.elapsed_ms())
+    # tool_events 是 operator.add 聚合的：只把恢复后新增的事件计入计数器，
+    # 避免把暂停时那条 NEEDS_APPROVAL 误算成一次真实工具调用。
+    new_events = final["tool_events"][len(plan.tool_events):]
+    counters = {
+        "steps": final["steps"],
+        "tokens": final["tokens"],
+        "llm_calls": final["llm_calls"],
+        "tool_calls": list(plan.counters["tool_calls"]) + [e["name"] for e in new_events],
+    }
+    return {
+        "answer": answer,
+        "tool_events": final["tool_events"],
+        "steps": final["steps"],
+        "tokens": final["tokens"],
+        "counters": counters,
+        **plan.replay,
+        **plan.trace.summary(),
     }

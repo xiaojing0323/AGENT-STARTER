@@ -29,6 +29,10 @@ class Settings:
     python_cpu_seconds: int = int(os.getenv("PYTHON_CPU_SECONDS", "1"))
     python_memory_mb: int = int(os.getenv("PYTHON_MEMORY_MB", "128"))
     trace_path: str = os.getenv("TRACE_PATH", "traces.jsonl")
+    # 关卡 7：审批断点的持久化目录与恢复租约（超时后允许 force 抢占）。
+    # 绝对路径按原样用，相对路径按项目根解析；生产应换成共享的 Redis / DB。
+    checkpoint_dir: str = os.getenv("CHECKPOINT_DIR", "checkpoints")
+    approval_lease_seconds: float = float(os.getenv("APPROVAL_LEASE_SECONDS", "300"))
     # 关卡 4：Langfuse 是旁路观测，默认关闭；开启需同时给 public / secret key。
     langfuse_enabled: bool = os.getenv(
         "LANGFUSE_ENABLED", "false").strip().lower() in {"1", "true", "yes"}

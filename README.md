@@ -62,15 +62,18 @@ agent-starter/
 │   ├── sandbox.py           工具沙箱：路径白名单 + 独立子进程（关卡 6）
 │   ├── guardrails.py        参数校验、注入检测、步数/token 预算
 │   ├── trace.py             JSONL + Langfuse 双后端 span（关卡 4）
+│   ├── checkpoint.py        checkpointer：断点落盘、原子认领、状态机（关卡 7）
+│   ├── hitl.py              审批编排：暂停 / 断点恢复 / 只重放一次（关卡 7）
 │   ├── loop.py              手写 Agent 循环
 │   ├── graph.py             LangGraph 状态图
-│   └── main.py              FastAPI：/ask /approve /feedback /traces
+│   └── main.py              FastAPI：/ask /approve /pending /runs /feedback /traces
 ├── evals/
 │   ├── golden_set.jsonl     10 条轨迹评测用例
 │   └── run_eval.py          任务成功率 / 工具准确率 / 审批正确率
 ├── tests/
 │   ├── test_guardrails.py   护栏回归测试
-│   └── test_sandbox.py      工具沙箱测试：路径白名单 / 审批副作用 / 子进程隔离
+│   ├── test_sandbox.py      工具沙箱测试：路径白名单 / 审批副作用 / 子进程隔离
+│   └── test_approval.py     关卡 7：审批恢复 / 幂等 / 抢占 / graph 恢复 / HTTP 回归
 ├── mcp_server.py            把工具集暴露为 MCP Server
 ├── requirements.txt
 ├── .env.example
@@ -168,6 +171,97 @@ pytest -q tests/test_sandbox.py   # 路径穿越 / 审批副作用 / 子进程�
 **边界要如实讲**：这是教学级沙箱，不是生产隔离。Windows 没有 `RLIMIT`，强隔离要靠容器 / Job Object；
 `preexec_fn` 在多线程服务里也不推荐直接使用。生产还需要 seccomp、独立低权限账号、审计日志与配额。
 
+## 关卡 7 · 真正的人工审批（已实现）
+
+`/approve` 已从占位实现换成「暂停 → 落盘 → 断点恢复」。核心是 `agent/checkpoint.py`
+（断点持久化 + 状态机 + 原子认领）与 `agent/hitl.py`（编排层），
+`loop` 与 `graph` 两种实现共用；`demo.py` / `evals` / `bench.py` 不传 checkpointer，
+保持原有教学行为不变。
+
+### 三步演示
+
+```bash
+# 固定 mock 写轨迹，避免真实模型的工具选择干扰演示；Windows PowerShell 用 $env: 前缀
+$env:LLM_MODE="mock"; $env:MOCK_TRAJECTORY="write"; $env:LANGFUSE_ENABLED="false"
+uvicorn agent.main:app --port 8000
+
+# ① 写操作命中审批，进程在此暂停
+curl -X POST localhost:8000/ask -H 'Content-Type: application/json' \
+  -d '{"question":"把区域汇总结果保存成图表文件"}'
+# → status=WAITING_APPROVAL，返回 run_id / pending_tool / checkpoint_path
+curl localhost:8000/pending                          # 审批台
+curl localhost:8000/runs/<run_id>                    # WAITING_APPROVAL
+
+# ② 人工确认（被拒绝则传 approved=false）
+curl -X POST localhost:8000/approve -H 'Content-Type: application/json' \
+  -d '{"run_id":"<上一步 run_id>","approved":true}'
+# → status=COMPLETED，run_id 不变，文件此时才落盘
+curl localhost:8000/runs/<run_id>                    # COMPLETED
+```
+
+Windows PowerShell 里把 `curl` 换成 `curl.exe`。全套 HTTP 回归见
+`pytest -q tests/test_approval.py`（10 条用例，不需要 API key）。
+
+### 断点里存什么
+
+| 字段 | 作用 |
+| --- | --- |
+| `run_id` / `trace_path` / `trace_elapsed_ms` | 审批前后是**同一次请求**，恢复后的 span 接在原时间轴上 |
+| `messages` | 完整对话；暂停时 assistant 已声明 tool_calls，待审批那次还没有 `role=tool` 响应 |
+| `pending_call` / `remaining_calls` | 被审批的调用（含 `call.id`，复用为幂等键）与同轮后续调用 |
+| `tool_events` / `counters` | 轨迹证据、步数 / token / llm 调用次数，恢复后预算继续计数 |
+| `impl` / `question` | 决定恢复时派给 `loop` 还是 `graph` 的续跑函数 |
+| `status` / `executed_result` / `idempotency_key` | 状态机与两阶段提交凭证 |
+
+状态机：
+
+```text
+WAITING_APPROVAL ──approved=false──> REJECTED（终态）
+       │
+       └──approved=true──> RESUMING ──> COMPLETED / FAILED（终态）
+                               └──崩溃 + 租约到期 + force=true──> 回到 WAITING_APPROVAL
+```
+
+`claim()` 用进程内 `RLock` + 跨进程 `O_EXCL` 锁文件把「读状态 → 判定 → 改状态」包成一个事务：
+两个审批人同时点通过，只有一个能进入 `RESUMING`，另一个拿 409。
+`RESUMING` 是两阶段提交的第一阶段 —— 工具结果先写回 `executed_result` 再继续往下跑，
+因此崩溃后 `force=true` 抢占恢复会直接复用首次结果，不会把不可逆操作再执行一遍。
+`APPROVAL_LEASE_SECONDS`（默认 300）决定多久算「恢复被中断」。
+
+### 为什么不是「重跑一遍整个任务」
+
+暂停时把「缺一条 tool 响应的 messages + 未执行的调用」原样存下来。恢复时：
+
+1. 只带 `approved=True` 与原 `idempotency_key`（即 `call.id`）**重放被审批的那一次调用**；
+2. 把结果补成 `role=tool` 消息，接着执行同轮剩余的只读调用（若又遇到写操作则再暂停一次）；
+3. 从这条 messages 继续驱动循环生成答案，历史 LLM 决策与已成功的工具一律不重放。
+
+单工具写轨迹的验收证据（全部有自动化断言）：
+
+- 审批前后 `run_id` 一致，`/runs/{run_id}` 从 `WAITING_APPROVAL` 推进到 `COMPLETED`；
+- 同一 `run_id` 的 trace 只有 2 个 `llm` span（暂停前决策 1 次 + 恢复后答案 1 次）
+  和 1 个 `tool` span（只有被审批的调用真正执行），`approval_resume` 记下幂等键；
+- 同一 `idempotency_key` 再次执行返回 `cached=True`；
+- 重复 / 并发审批返回 409，拒绝后无副作用且终态不可再审批；
+- 新建 `CheckpointStore` + 空幂等缓存模拟进程重启，`force=true` 抢占后
+  `replay_source=checkpoint`，既没有新的 `tool` span，也没有二次落盘。
+
+`impl=graph` 同样支持：`call_tools` 命中写操作时抛 `ApprovalRequired`，外层把 LangGraph 的
+`State` 快照翻成同构 checkpoint；恢复后从补齐 tool 响应的 messages 继续 `graph.invoke`。
+关卡 9 再换 LangGraph 内置 checkpointer + `interrupt_before` 做取舍对比。
+
+### 边界（面试要如实讲）
+
+- `ToolExecutor._seen` 是进程内字典；断点文件解决了跨进程的「结果复用」，但生产仍要
+  Redis / DB 幂等表 + 共享 checkpoint 存储（当前单机 JSON 文件不是分布式存储）。
+- 审批没有身份、鉴权、理由与审计日志，生产要补审批人、双人复核和操作留痕。
+- **审批通过不等于放行**：`save_chart` 路径白名单、`run_python` 子进程隔离仍在执行时生效，
+  被拦时以 `status=ERROR` 回灌，不会让 `/approve` 变 500。
+
+面试要点：不可逆动作的人工确认、暂停/恢复/抢占中断、状态持久化。
+「审批后不能重跑整个任务」由 checkpointer + 幂等键 + `tool_call_id` 配对三者共同保证，
+缺任何一个都会出现重复副作用，或模型看不到工具结果而反复调用。
+
 ## 关卡索引
 
 **第一次接触 Agent、或 Python 后端 / 模型 API 还不熟：先读 `START_HERE.md`，不要直接开始刷关卡。**
@@ -244,7 +338,9 @@ pytest -q tests/test_sandbox.py   # 路径穿越 / 审批副作用 / 子进程�
 
 `query_sql` 白名单、注入正则、`agent/sandbox.py` 的路径白名单与子进程隔离都是**教学级实现**，不是生产沙箱。
 关卡 6 已把 `save_chart` stub 换成真实落盘 + 白名单校验，`run_python` 也只在隔离子进程执行；
-但生产仍需要容器 / 独立低权限账号、最小权限凭据、审计日志与不可逆动作人工确认。
+关卡 7 把「不可逆动作人工确认」从占位实现换成了带 checkpointer 的断点恢复，
+但幂等缓存与断点都还是单机实现，也没有审批人身份与审计日志。
+生产仍需要容器 / 独立低权限账号、最小权限凭据、共享幂等表与完整审计。
 面试时主动讲清这一层边界反而是加分项，不要把这个骨架描述成生产系统。
 
 ## 与原手册的关系
