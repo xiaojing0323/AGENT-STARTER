@@ -263,6 +263,45 @@ def test_approval_cannot_bypass_sandbox(env, monkeypatch):
     assert not list((env["tmp"] / "charts").rglob("passwd"))
 
 
+def test_invalid_svg_spec_self_corrects_before_approval(env, monkeypatch):
+    bad_spec = {
+        "title": "各区域销售额汇总",
+        "type": "bar",
+        "format": "svg",
+        "data": {"labels": ["华东", "华南"], "datasets": [
+            {"label": "销售额", "data": [320000, 215000]},
+        ]},
+    }
+    good_spec = {
+        "title": "各区域销售额汇总",
+        "labels": ["华东", "华南"],
+        "values": [320000, 215000],
+    }
+    trajectory = MockTrajectory("svg_self_fix", steps=(
+        MockStep(tool_calls=({"id": "bad_svg", "name": "save_chart",
+                             "args": {"path": "charts/region.svg", "spec": bad_spec}},)),
+        MockStep(tool_calls=({"id": "good_svg", "name": "save_chart",
+                             "args": {"path": "charts/region.svg", "spec": good_spec}},)),
+        MockStep(content="已保存区域汇总图表。"),
+    ))
+    monkeypatch.setattr(main_mod, "get_llm", lambda: MockLLM(script=trajectory))
+
+    asked = _ask(env, question="把区域汇总结果保存成图表文件 charts/region.svg")
+    assert asked["status"] == WAITING, "只有修正后的写操作才进入审批"
+    assert asked["pending_tool"]["id"] == "good_svg"
+    assert not _charts(env)
+
+    spans = _spans(env, asked["run_id"])
+    assert [s["span"] for s in spans].count("sandbox_violation") == 1
+    assert [s["span"] for s in spans].count("approval_required") == 1, \
+        "非法 spec 不应先触发一次审批，否则用户要连点两次通过"
+
+    done = _approve(asked["run_id"])
+    assert done["status"] == COMPLETED
+    assert [s["span"] for s in _spans(env, asked["run_id"])].count("tool") == 1
+    assert _charts(env)
+
+
 def test_unknown_run_id_returns_404():
     with pytest.raises(HTTPException) as exc:
         _approve("no_such_run")

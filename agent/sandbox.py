@@ -19,8 +19,11 @@ import subprocess
 import sys
 from pathlib import Path
 
+from pydantic import ValidationError
+
 from .config import settings
 from .guardrails import GuardrailViolation
+from .tool_args import SvgChartSpec
 
 ROOT = Path(__file__).resolve().parents[1]
 ALLOWED_SUFFIXES = {".json", ".svg"}
@@ -69,23 +72,49 @@ def resolve_whitelisted_path(raw_path: str, output_dir: str | Path | None = None
     return target
 
 
-def render_chart(spec: dict, suffix: str) -> str:
-    """生成落盘内容。SVG 走转义，避免把模型输出当成可执行的标记。"""
+def chart_target_suffix(path: object) -> str:
+    """只从路径文本取后缀，决定审批前该按哪种 spec 规则校验。"""
+    if not isinstance(path, str):
+        return ""
+    return Path(path.strip().replace("\\", "/")).suffix.lower()
+
+
+def validate_chart_spec(spec: object, suffix: str) -> None:
+    """审批前就能做的 spec 校验；render_chart 执行时会再校验一次。"""
     if not isinstance(spec, dict):
         raise SandboxViolation("spec 必须是对象")
     payload = json.dumps(spec, ensure_ascii=False, sort_keys=True)
     if len(payload.encode("utf-8")) > MAX_SPEC_BYTES:
         raise SandboxViolation(f"spec 超过 {MAX_SPEC_BYTES} 字节上限")
     if suffix == ".json":
-        return payload + "\n"
+        return
+    if suffix != ".svg":
+        raise SandboxViolation(f"不允许的文件类型：{suffix or '无后缀'}")
 
-    title = html.escape(str(spec.get("title", "Chart")))
     labels = spec.get("labels", [])
     values = spec.get("values", [])
     if (not isinstance(labels, list) or not isinstance(values, list)
             or not labels or len(labels) != len(values)):
         raise SandboxViolation("SVG 渲染需要等长且非空的 labels / values")
 
+    try:
+        SvgChartSpec.model_validate(spec)
+    except ValidationError as exc:
+        details = "; ".join(
+            f"{'.'.join(str(p) for p in err['loc'])}: {err['msg']}" for err in exc.errors()
+        )
+        raise SandboxViolation(f"SVG spec 不合法：{details}") from exc
+
+
+def render_chart(spec: dict, suffix: str) -> str:
+    """生成落盘内容。SVG 走转义，避免把模型输出当成可执行的标记。"""
+    validate_chart_spec(spec, suffix)
+    if suffix == ".json":
+        return json.dumps(spec, ensure_ascii=False, sort_keys=True) + "\n"
+
+    title = html.escape(str(spec.get("title", "Chart")))
+    labels = spec["labels"]
+    values = spec["values"]
     numbers: list[float] = []
     for value in values:
         if isinstance(value, bool) or not isinstance(value, (int, float)):

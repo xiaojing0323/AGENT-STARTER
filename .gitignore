@@ -3,7 +3,7 @@ __pycache__/
 *.py[cod]
 .pytest_cache/
 .env
-traces.jsonl
+traces*.jsonl
 eval_traces.jsonl
 mcp_traces.jsonl
 test_traces.jsonl

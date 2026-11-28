@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Data Agent 演示台 · 关卡 19</title>
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+  <link rel="stylesheet" href="/static/styles.css">
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">DA</span>
+      <div>
+        <h1>Data Agent 演示台</h1>
+        <p class="brand-sub">关卡 19 · 同步 Web UI · 护栏与审批判断仍在应用层</p>
+      </div>
+    </div>
+    <div class="topbar-right">
+      <span id="health-pill" class="pill pill-muted">连接中</span>
+      <span id="mock-note" class="mock-note" hidden>当前为 mock 模式，指标不代表真实性能</span>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="panel chat-panel" aria-labelledby="chat-title">
+      <div class="panel-head">
+        <div>
+          <h2 id="chat-title"><span class="num">01</span> 对话问答</h2>
+          <p class="panel-sub">POST /ask · POST /feedback</p>
+        </div>
+        <label class="impl-picker">Agent 实现
+          <select id="impl-select">
+            <option value="">后端默认</option>
+            <option value="loop">loop</option>
+            <option value="graph">graph</option>
+          </select>
+        </label>
+      </div>
+
+      <div class="scenarios">
+        <div class="scenarios-head">一键演示场景 <span>取自 evals/golden_set.jsonl，mock 模式可完整跑通</span></div>
+        <div id="scenario-list" class="scenario-grid"></div>
+      </div>
+
+      <div id="chat-log" class="chat-log" aria-live="polite">
+        <div class="empty" id="chat-empty">选一个场景，或直接输入问题。第一次请求会生成 run_id 与 trace。</div>
+      </div>
+
+      <form id="ask-form" class="ask-form">
+        <textarea id="question-input" rows="2" placeholder="例如：按区域汇总销售额" required></textarea>
+        <div class="ask-actions">
+          <span class="hint">Ctrl / ⌘ + Enter 发送</span>
+          <button id="ask-btn" type="submit" class="btn btn-primary">发送问题</button>
+        </div>
+      </form>
+    </section>
+
+    <aside class="side">
+      <section class="panel" aria-labelledby="approval-title">
+        <div class="panel-head">
+          <div>
+            <h2 id="approval-title"><span class="num">02</span> 审批台</h2>
+            <p class="panel-sub">GET /pending · POST /approve · GET /runs/{run_id} · 每 10 秒自动刷新</p>
+          </div>
+          <button id="refresh-pending" class="btn btn-ghost" type="button">刷新</button>
+        </div>
+        <div id="pending-list" class="stack"></div>
+        <div id="run-detail" class="run-detail" hidden></div>
+      </section>
+
+      <section class="panel" aria-labelledby="trace-title">
+        <div class="panel-head">
+          <div>
+            <h2 id="trace-title"><span class="num">03</span> 执行轨迹</h2>
+            <p class="panel-sub">GET /traces?run_id= · 当前 run_id：<code id="current-run" class="run">—</code></p>
+          </div>
+          <button id="refresh-trace" class="btn btn-ghost" type="button">刷新</button>
+        </div>
+        <div id="trace-list" class="timeline">
+          <div class="empty">发起一次请求后，这里显示该 run_id 的 span 时间线。</div>
+        </div>
+      </section>
+
+      <section class="panel" aria-labelledby="env-title">
+        <div class="panel-head">
+          <div>
+            <h2 id="env-title"><span class="num">04</span> 运行环境</h2>
+            <p class="panel-sub">GET /health</p>
+          </div>
+        </div>
+        <div id="env-list" class="kv-list"></div>
+        <p class="note">本页为同步 UI，未实现 SSE 流式。审批是两次 HTTP 请求，靠同一个 run_id 与 checkpoint 串联；页面只做状态投影，不承载护栏或审批判断。</p>
+      </section>
+    </aside>
+  </main>
+
+  <footer class="footer">Data Agent Starter · 前端只是状态机投影 · 工具与模型输出一律以 textContent 渲染</footer>
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>

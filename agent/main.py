@@ -9,6 +9,8 @@ import json
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse, Response
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from .checkpoint import (
@@ -18,12 +20,15 @@ from .checkpoint import (
     CheckpointStore,
 )
 from .config import settings
-from .guardrails import detect_prompt_injection
+from .guardrails import GuardrailViolation, detect_prompt_injection
 from .hitl import resume_run
 from .llm import get_llm
 from .loop import run_agent
+from .sandbox import resolve_whitelisted_path
 from .tools import ToolExecutor
 from .trace import Trace
+
+WEB_DIR = Path(__file__).resolve().parents[1] / "web"
 
 app = FastAPI(title="Data Agent Starter", version="0.1.0")
 _executor = ToolExecutor()
@@ -113,12 +118,23 @@ def feedback(req: FeedbackRequest) -> dict:
 
 
 @app.get("/traces")
-def traces(limit: int = 30) -> list[dict]:
+def traces(limit: int = 30, run_id: str | None = None) -> list[dict]:
+    """按时间顺序返回 trace span；关卡 19 支持按 run_id 过滤，不传时行为与原来一致。"""
     path = Path(settings.trace_path)
     if not path.exists():
         return []
-    lines = path.read_text(encoding="utf-8").splitlines()[-limit:]
-    return [json.loads(line) for line in lines]
+    records: list[dict] = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        try:
+            record = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if run_id and record.get("run_id") != run_id:
+            continue
+        records.append(record)
+    return records[-limit:]
 
 
 def _run(question: str, impl: str, trace: Trace) -> dict:
@@ -131,3 +147,42 @@ def _run(question: str, impl: str, trace: Trace) -> dict:
         from .graph import run_agent_graph
         return run_agent_graph(question, llm, _executor, trace, store=_store)
     return run_agent(question, llm, _executor, trace, store=_store)
+
+
+# 关卡 19：静态页必须注册在全部 API 路由之后。
+# 不用 mount("/", html=True)：通配挂载会遮蔽 /ask、/approve、/health 等既有接口。
+@app.get("/", include_in_schema=False)
+def index() -> FileResponse:
+    page = WEB_DIR / "index.html"
+    if not page.is_file():
+        raise HTTPException(status_code=404, detail="web/index.html 不存在")
+    return FileResponse(page)
+
+
+# 页面已声明 SVG 图标；这两个路径仍是浏览器/部分设备会自动请求的兜底，返回 204 避免控制台 404。
+@app.get("/favicon.ico", include_in_schema=False)
+@app.get("/apple-touch-icon.png", include_in_schema=False)
+def icon_placeholder() -> Response:
+    return Response(status_code=204)
+
+
+# 图表落盘后由同源路由读回；读写共用同一套路径白名单与根目录。
+# SVG 作为顶层文档可执行脚本：显式禁脚本，前端只用 <img> 加载。
+@app.get("/artifacts/{rel_path:path}", include_in_schema=False)
+def artifact(rel_path: str) -> FileResponse:
+    try:
+        target = resolve_whitelisted_path(rel_path, _executor.output_dir)
+    except GuardrailViolation as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if not target.is_file():
+        raise HTTPException(status_code=404, detail="图表文件不存在")
+    return FileResponse(
+        target,
+        media_type="image/svg+xml" if target.suffix == ".svg" else "application/json",
+        headers={"Content-Security-Policy": "default-src 'none'; sandbox",
+                 "Cache-Control": "no-store"},
+    )
+
+
+if WEB_DIR.is_dir():
+    app.mount("/static", StaticFiles(directory=WEB_DIR), name="static")

@@ -20,10 +20,12 @@ from .config import settings
 from .guardrails import GuardrailViolation, validate_sql_readonly, validate_tool_args
 from .sandbox import (
     SandboxViolation,
+    chart_target_suffix,
     output_base,
     render_chart,
     resolve_whitelisted_path,
     run_python_sandboxed,
+    validate_chart_spec,
 )
 from .tool_args import build_tool_schemas
 
@@ -64,6 +66,15 @@ class ToolExecutor:
         started = time.perf_counter()
         # 动态取 schema：ENABLE_RUN_PYTHON 开关在进程启动后变化也能立即生效。
         validate_tool_args(name, args, build_tool_schemas())
+
+        # SVG spec 的语义校验必须早于审批：否则非法参数会先拿到一次人工批准，
+        # 执行失败后模型自纠再发起新写操作，用户就要连点两次「通过」。
+        if name == "save_chart" and chart_target_suffix(args.get("path")) == ".svg":
+            try:
+                validate_chart_spec(args.get("spec"), ".svg")
+            except SandboxViolation as exc:
+                trace.span("sandbox_violation", tool=name, reason=str(exc))
+                raise
 
         if name in WRITE_TOOLS and settings.require_approval_for_writes and not approved:
             trace.span("approval_required", tool=name, args=args)

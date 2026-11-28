@@ -81,6 +81,34 @@ def test_write_requires_approval_and_has_no_side_effect(executor, tmp_path):
     assert not (tmp_path / "charts" / "region.json").exists()
 
 
+def test_invalid_svg_spec_rejected_before_approval(executor, tmp_path):
+    bad_spec = {
+        "title": "各区域销售额汇总",
+        "type": "bar",
+        "data": {"labels": ["华东"], "datasets": [{"label": "销售额", "data": [1]}]},
+    }
+    with pytest.raises(SandboxViolation, match="labels / values"):
+        executor.execute("save_chart", {"path": "region.svg", "spec": bad_spec},
+                         trace=_trace(tmp_path))
+    assert not (tmp_path / "charts" / "region.svg").exists()
+
+    spans = [json.loads(line) for line in (tmp_path / "t.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert any(s["span"] == "sandbox_violation" for s in spans)
+    assert not any(s["span"] == "approval_required" for s in spans), \
+        "非法 spec 不能先拿到一次人工审批"
+
+
+def test_valid_svg_spec_needs_only_one_approval(executor, tmp_path):
+    spec = {"title": "区域销售额", "labels": ["华东"], "values": [320000]}
+    args = {"path": "region.svg", "spec": spec}
+    trace = _trace(tmp_path)
+    assert executor.execute("save_chart", args, trace=trace)["status"] == "NEEDS_APPROVAL"
+    result = executor.execute("save_chart", args, trace=trace, approved=True,
+                              idempotency_key="svg-1")
+    assert result["status"] == "OK"
+    assert (tmp_path / "charts" / "region.svg").exists()
+
+
 def test_writes_json_after_approval(executor, tmp_path):
     spec = {"title": "区域汇总", "labels": ["华东"], "values": [320000]}
     result = executor.execute("save_chart", {"path": "region.json", "spec": spec},

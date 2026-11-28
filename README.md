@@ -33,7 +33,11 @@ pytest -q                            # 护栏单元测试
 python evals/run_eval.py             # 轨迹评测基线（当前分数很低是正常的）
 python bench.py --n 20 --impl loop  # 成本 / 延迟基线，产出 bench_results.json
 uvicorn agent.main:app --reload      # 起服务，POST /ask {"question":"按区域汇总销售额"}
+# 浏览器打开 http://localhost:8000/ → 关卡 19 的 Web 演示台（零 npm、零 API key）
 ```
+
+**本地 Demo**：服务起来后打开 `http://localhost:8000/`，点「一键演示场景」就能走完关卡 17 的 5 分钟演示；
+页面由 FastAPI 同源托管，不需要 npm、不需要 API key。详见「关卡 19」一节。
 
 `demo.py` 跑完会生成 `traces.jsonl`，那就是你的第一条 Agent 轨迹证据。
 接真实模型：把 `.env` 里 `LLM_MODE` 改成 `api` 并填 `LLM_API_KEY`，
@@ -54,6 +58,7 @@ agent-starter/
 ├── demo.py                  零依赖起步脚本
 ├── bench.py                 成本 / 延迟基准，产出 bench_results.json
 ├── DEPLOYMENT.md            部署与成本评估报告模板（中小厂必交）
+├── web/                     关卡 19：零构建 Web 演示台（index.html / app.js / styles.css / favicon.svg）
 ├── agent/
 │   ├── config.py            预算与开关（确定性边界集中处）
 │   ├── tool_args.py         工具入参 Pydantic 模型：生成 schema + 应用层严格校验
@@ -66,18 +71,20 @@ agent-starter/
 │   ├── hitl.py              审批编排：暂停 / 断点恢复 / 只重放一次（关卡 7）
 │   ├── loop.py              手写 Agent 循环
 │   ├── graph.py             LangGraph 状态图
-│   └── main.py              FastAPI：/ask /approve /pending /runs /feedback /traces
+│   └── main.py              FastAPI：/ask /approve /pending /runs /feedback /traces + 同源静态页
 ├── evals/
 │   ├── golden_set.jsonl     10 条轨迹评测用例
 │   └── run_eval.py          任务成功率 / 工具准确率 / 审批正确率
 ├── tests/
 │   ├── test_guardrails.py   护栏回归测试
 │   ├── test_sandbox.py      工具沙箱测试：路径白名单 / 审批副作用 / 子进程隔离
-│   └── test_approval.py     关卡 7：审批恢复 / 幂等 / 抢占 / graph 恢复 / HTTP 回归
+│   ├── test_approval.py     关卡 7：审批恢复 / 幂等 / 抢占 / graph 恢复 / HTTP 回归
+│   └── test_web.py          关卡 19：首页 / 静态资源 / API 未遮蔽 / 轨迹过滤
 ├── mcp_server.py            把工具集暴露为 MCP Server
 ├── requirements.txt
 ├── .env.example
-└── Dockerfile
+├── Dockerfile
+└── .dockerignore            排除本机 .venv / 密钥 / 运行期产物（关卡 19）
 ```
 
 ## 架构
@@ -111,8 +118,8 @@ $env:MOCK_TRAJECTORY="step_exhaustion"; $env:MAX_STEPS="3"; python demo.py "一�
 ```
 
 实测：10/10 任务成功、工具选择 1.0、审批正确率 1.0、注入拦截 1.0、平均 1.9 步；
-全套测试 37 passed。基线测试假设 `ENABLE_RUN_PYTHON=false`，若本地 `.env` 打开了该开关，
-两条沙箱默认配置用例需要先关掉再跑。
+全套测试 60 passed（含关卡 19 的 7 条 HTTP 回归）。基线测试假设 `ENABLE_RUN_PYTHON=false`，
+若本地 `.env` 打开了该开关，两条沙箱默认配置用例需要先关掉再跑。
 
 面试要点：失败不直接抛异常，而是转成 observation 回灌让模型自纠；
 mock 全绿只证明链路与护栏正确，不代表真实模型的工具选择能力。
@@ -262,13 +269,57 @@ WAITING_APPROVAL ──approved=false──> REJECTED（终态）
 「审批后不能重跑整个任务」由 checkpointer + 幂等键 + `tool_call_id` 配对三者共同保证，
 缺任何一个都会出现重复副作用，或模型看不到工具结果而反复调用。
 
+## 关卡 19 · 前端交互演示台（已实现）
+
+`web/` 是零构建的原生 HTML/CSS/JS 单页，由 FastAPI **同源托管**（`GET /` 返回 `index.html`，
+`/static` 挂静态资源），不需要 npm、不需要 CDN、不需要 API key，也不改 `/ask` 的响应形状。
+静态路由注册在全部 API 之后，用 `GET /` + `mount("/static")` 而不是 `mount("/", html=True)`，
+避免通配挂载遮蔽 `/ask`、`/approve`、`/health`。
+
+| 面板 | 用到的接口 | 能看到什么 |
+| --- | --- | --- |
+| 01 对话问答 | `POST /ask`、`POST /feedback`、`GET /artifacts/{path}` | 答案、状态徽章、`run_id`、steps/tokens、`tool_events`、审批通过后的图表预览、10 个一键演示场景 |
+| 02 审批台 | `GET /pending`、`POST /approve`、`GET /runs/{run_id}` | 待审批工具与参数、通过/拒绝、状态机字段（10 秒自动刷新） |
+| 03 执行轨迹 | `GET /traces?run_id=` | 本次请求的 span 时间线（含 `approval_resume` 与幂等键） |
+| 04 运行环境 | `GET /health` | `llm_mode` / `impl` / `max_steps` / checkpoint 目录；mock 时醒目标注数字不代表真实性能 |
+
+**5 分钟页面演示**（对应 `DEPLOYMENT.md` 第 9 节）：正常问答 → 「把区域汇总结果保存成图表文件」暂停 →
+审批台点「通过」→ 对话气泡内出现 `region.svg` 预览（`GET /artifacts/{path}`）→ 注入被拦 →
+「销售额最高的产品」触发报错重试。图表由同源路由读回，读写共用 `resolve_whitelisted_path()` 与
+`_executor.output_dir`；SVG 返回 `Content-Security-Policy: sandbox`，前端只用 `<img>` 加载，
+`.json` 则读取 spec 在前端自绘并保留降级链接。
+
+```bash
+$env:LLM_MODE="mock"; $env:ENABLE_RUN_PYTHON="false"   # Windows PowerShell，固定演示轨迹
+uvicorn agent.main:app --port 8000
+# 打开 http://localhost:8000/
+pytest -q tests/test_web.py                            # 首页 / 静态资源 / API 未遮蔽 / 轨迹过滤 / 图表预览
+```
+
+实测（mock 模式，走真实 ASGI 路由）：四步依次产出 `query_sql` 正常答案、`WAITING_APPROVAL`、
+`blocked=true` 注入拒绝、两次 `query_sql` 的重试轨迹；审批返回 `COMPLETED` 且 `run_id` 不变、
+`replayed_calls=1`、`idempotency_key=call_save_chart`；该 `run_id` 的 span 为
+`guardrail → run_start → llm → approval_required → run_paused → tool → approval_resume → llm → final`。
+全套 `pytest -q` 60 passed（含本关 7 条 HTTP 回归）。
+Docker 实测（2026-11-28）：`docker build -t agent-starter-web .` 成功；容器内首页、静态资源、`/health`
+均可用，审批续跑链路通过；镜像内没有本机 `.venv`、密钥与运行期产物（`.dockerignore` 生效）。
+详见 `DEPLOYMENT.md` 第 9 节。
+
+**边界与取舍**：页面只是状态机投影，护栏、审批、幂等判断全在应用层；工具与模型输出属不可信数据，
+一律 `textContent` 渲染防 XSS；审批是两次 HTTP 请求，靠 `run_id` 与 checkpoint 串联。
+容器内生成的图表也能通过同源路由在页面预览，不必挂卷或 `docker cp`；`/artifacts` 目前无鉴权、
+不按 `run_id` 分目录，同名文件会互相覆盖，生产要补归属校验与审计。
+本关**明确不做 SSE 流式**（评估理由见 `PLAN.md` 第零节与 `面试.md` 2026-11-28 条目）；
+`/feedback` 的 trace 注册在进程内字典且只 pop 一次，同一 `run_id` 只能反馈一次。
+演示审批会真实写 `artifacts/charts` 与 `checkpoints/`，建议用独立 `CHART_OUTPUT_DIR` / `CHECKPOINT_DIR` 或演完清理。
+
 ## 关卡索引
 
 **第一次接触 Agent、或 Python 后端 / 模型 API 还不熟：先读 `START_HERE.md`，不要直接开始刷关卡。**
 它会带你把 60 行主循环看懂，用 5 个「改一行」实验建立调试直觉；
 然后从 `PLAN.md` **第负一节**的四阶段表开始。
 
-完整的 18 个关卡（目标 / 动手内容 / 验收标准 / 对应面试点）见 `PLAN.md` 第二 ~ 五节，
+完整的 19 个关卡（目标 / 动手内容 / 验收标准 / 对应面试点）见 `PLAN.md` 第零节新增关卡小节与第二 ~ 五节，
 **那是按编号查阅的说明书，不是执行顺序**。执行顺序以 `PLAN.md` 第负一节（基础薄弱）或第零节（标准节奏）为准。
 代码里用 `TODO(关卡 N)` 标注了落点，用 `grep -rn "关卡" agent/` 可以全部找出来。
 
@@ -295,7 +346,7 @@ WAITING_APPROVAL ──approved=false──> REJECTED（终态）
 
 另外必须有：一张架构图、一条「工具报错 → 重试 → 成功」的完整 trace 截图、
 一节「这个 Agent 拒绝做什么」、一节「失败复盘：指标一升一降时我怎么决策」、
-一个可公网访问的 Demo 链接。
+一个本地 Web 演示页入口与截图（关卡 19）、一个可公网访问的 Demo 链接。
 
 ### 目标中小厂时的额外交付标准
 
@@ -305,6 +356,7 @@ WAITING_APPROVAL ──approved=false──> REJECTED（终态）
 - [ ] `bench_results.json` 接真实模型重跑过，能说清单次成本、p95、token 三个数的口径
 - [ ] 云 API 与本地量化模型的**质量 / 延迟 / 成本三方对照**（关卡 16）
 - [ ] 一条命令启动 + 5 分钟现场演示脚本，且预演过断网与模型超时（关卡 17）
+- [ ] 同源托管的 Web 演示页：四步场景可点、审批前后 `run_id` 一致、轨迹按 `run_id` 可查（关卡 19）
 - [ ] 需求边界、验收标准、变更控制写清楚，两个 STAR 故事按「约束 → 交付 → 成本 → 验收」讲（关卡 18）
 - [ ] 简历项目段把**约束条件写在最前面**，而不是只报指标
 
@@ -323,8 +375,9 @@ WAITING_APPROVAL ──approved=false──> REJECTED（终态）
 8. 上线后 Agent 偶发卡住，普通日志看不出来，你补了哪些观测能力？
 9. 成本翻倍、p95 变高时，从 trace 的哪一段开始定位？
 10. 为什么选这个框架？换模型或换框架要改多少代码？
+11. Web 演示页为什么只做状态投影、不做 SSE？（前端不承载护栏、同源托管 vs CORS、审批跨两次请求）
 
-**中小厂加问（比上面 10 条更容易被问到）**
+**中小厂加问（比上面 11 条更容易被问到）**
 
 - 单次 0.4 元、9 秒，怎么做到 0.1 元、3 秒且任务成功率不掉？先改什么，怎么证明质量没退化？
 - 客户要求数据不出内网，架构怎么改？最低什么硬件？100 并发撑得住吗？

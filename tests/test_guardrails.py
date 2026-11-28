@@ -2,6 +2,8 @@
 
 这些用例本身就是简历里「注入测试集 / 幂等验证」的证据来源。
 """
+import json
+
 import pytest
 
 from agent.guardrails import (
@@ -74,6 +76,14 @@ def test_tool_schemas_generated_from_models():
     assert sql_schema["required"] == ["sql"]
     assert sql_schema["additionalProperties"] is False
     assert sql_schema["properties"]["sql"]["type"] == "string"
+
+
+def test_save_chart_schema_describes_svg_spec():
+    schema = next(s for s in TOOL_SCHEMAS if s["name"] == "save_chart")
+    assert "labels / values" in schema["description"]
+    assert "data.labels" in schema["description"]
+    spec_schema = schema["parameters"]["properties"]["spec"]
+    assert "SvgChartSpec" in json.dumps(spec_schema, ensure_ascii=False)
 
 
 def test_write_requires_approval():
