@@ -48,6 +48,10 @@ class Settings:
     langfuse_secret_key: str = os.getenv("LANGFUSE_SECRET_KEY", "")
     langfuse_host: str = os.getenv("LANGFUSE_HOST", "https://cloud.langfuse.com")
     langfuse_user_id: str = os.getenv("LANGFUSE_USER_ID", "")
+    # 关卡 12：MCP 是进程外边界，审计与 trace 分开落盘；客户端身份由部署方注入。
+    mcp_trace_path: str = os.getenv("MCP_TRACE_PATH", "mcp_traces.jsonl")
+    mcp_audit_log: str = os.getenv("MCP_AUDIT_LOG", "mcp_audit.jsonl")
+    mcp_client_id: str = os.getenv("MCP_CLIENT_ID", "mcp-stdio")
     # 单价（每百万 token），默认 0 表示未定价；与 bench.py 一样不内置过时报价。
     input_price_per_million: float = float(os.getenv("LLM_INPUT_PRICE_PER_MILLION", "0"))
     output_price_per_million: float = float(os.getenv("LLM_OUTPUT_PRICE_PER_MILLION", "0"))

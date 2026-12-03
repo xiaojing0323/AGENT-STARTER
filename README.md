@@ -94,8 +94,9 @@ agent-starter/
 │   ├── test_mock_llm.py     关卡 3：mock 多轨迹 / 重试 / 审批 / 步数耗尽
 │   ├── test_trace.py        关卡 4：span 形状 / Langfuse v2 与 5.x 契约
 │   ├── test_web.py          关卡 19：首页 / 静态资源 / API 未遮蔽 / 轨迹过滤
-│   └── test_memory.py       关卡 9：三层记忆 / 长对话预算 / 头尾摆放 / HITL 恢复
-├── mcp_server.py            把工具集暴露为 MCP Server
+│   ├── test_memory.py       关卡 9：三层记忆 / 长对话预算 / 头尾摆放 / HITL 恢复
+│   └── test_mcp_server.py   关卡 12：stdio 第三方客户端发现 / 调用 / 审批 / 审计
+├── mcp_server.py            关卡 12：MCP Server（3 工具 + 2 只读 resource + 入口校验 + 审计）
 ├── requirements.txt
 ├── .env.example
 ├── Dockerfile
@@ -541,6 +542,37 @@ pytest -q tests/test_level11_eval.py                      # 覆盖率 / 轨迹�
 按切片而不是平均分做回归门禁、线上失败样本回流要人工标注与去重、
 mock 轨迹保真度 1.0 只证明链路确定性，不能冒充真实模型质量。
 
+## 关卡 12 · MCP Server（已实现，2026-12-03）
+
+`mcp_server.py` 用 FastMCP 的 stdio transport 把三个工具暴露给第三方客户端：
+`query_sql` / `describe_table` / `save_chart`（`run_python` 默认不暴露）。
+另外提供两个只读 resource：`agent://tools`（工具目录与 inputSchema）、
+`agent://audit`（最近 20 条入口审计快照）。
+
+```bash
+npx --yes @modelcontextprotocol/inspector python mcp_server.py            # GUI 调试
+npx --yes @modelcontextprotocol/inspector --cli python mcp_server.py --method tools/list
+npx --yes @modelcontextprotocol/inspector --cli python mcp_server.py --method tools/call --tool-name save_chart --tool-arg path=charts/demo.json --tool-arg 'spec={}'
+pytest -q tests/test_mcp_server.py   # MCP 官方 Python SDK 的 stdio client 端到端
+```
+
+**边界设计**：MCP 是进程外入口，入口层复用同一份 `TOOL_ARGS_MODELS` 做独立 Pydantic
+校验，再叠加 MCP 特有的长度上限与相对路径检查；校验失败记 `VALIDATION_ERROR` 并结构化
+返回，不把 Pydantic 堆栈抛给客户端，执行层根本收不到参数。审计写 `mcp_audit.jsonl`，
+含 `ts / client_id / tool / args（截断）/ status / detail / latency_ms / trace_run_id`，
+与执行链 `mcp_traces.jsonl` 分开：前者记「谁请求了什么、有没有被入口拒绝」，后者记
+「一次执行经过哪些 span」。工具函数刻意不接收 `approved` 参数，外部客户端无法绕过
+应用层的人工审批；`save_chart` 仍返回 `NEEDS_APPROVAL`，只有 `/approve` 才落盘。
+
+**实测**：Inspector `tools/list` 返回 3 个工具；`tools/call save_chart` 返回
+`status=NEEDS_APPROVAL`、`isError=false`，产物未落盘。`test_mcp_server.py` 的 3 条
+端到端用例覆盖发现、只读调用、SQL 护栏、超长 SQL / 路径穿越的入口拦截、审计与资源快照；
+全套 `pytest -q` 129 passed（关卡 12 后）。
+
+面试要点：MCP 在 Agent 生态里的位置（开放的工具/上下文协议，不是 Agent 框架）、
+resources（被动只读上下文）与 tools（可执行动作、需要审批）的区别、
+进程外入口为什么必须独立校验与审计、为什么不把 `approved` 暴露给外部客户端。
+
 ## 关卡 19 · 前端交互演示台（已实现）
 
 `web/` 是零构建的原生 HTML/CSS/JS 单页，由 FastAPI **同源托管**（`GET /` 返回 `index.html`，
@@ -583,7 +615,7 @@ pytest -q tests/test_web.py                            # 首页 / 静态资源 /
 `blocked=true` 注入拒绝、两次 `query_sql` 的重试轨迹；审批返回 `COMPLETED` 且 `run_id` 不变、
 `replayed_calls=1`、`idempotency_key=call_save_chart`；该 `run_id` 的 span 为
 `guardrail → run_start → llm → approval_required → run_paused → tool → approval_resume → llm → final`。
-全套 `pytest -q` 126 passed（2026-12-03 关卡 11 后；含本关 11 条 HTTP / 静态契约回归，基线需 `ENABLE_RUN_PYTHON=false`）。
+全套 `pytest -q` 129 passed（2026-12-03 关卡 12 后；含本关 11 条 HTTP / 静态契约回归，基线需 `ENABLE_RUN_PYTHON=false`）。
 Docker 实测（2026-11-28）：`docker build -t agent-starter-web .` 成功；容器内首页、静态资源、`/health`
 均可用，审批续跑链路通过；镜像内没有本机 `.venv`、密钥与运行期产物（`.dockerignore` 生效）。
 详见 `DEPLOYMENT.md` 第 9 节。

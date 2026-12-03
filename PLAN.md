@@ -272,10 +272,11 @@ Agent 的失败是非确定性的，没有 trace 就等于没有调试手段。
 - 验收：`run_eval.py` 输出五项指标 + 轨迹保真度 + 按切片成功率，`failure_backflow.py` 将负反馈/运行错误回流到带人工标注闸门的 `regression_set.jsonl`
 - 面试点：为什么不能只看最终答案、轨迹评测怎么设计、按切片而非平均分门禁、失败回流要人工标注
 
-**关卡 12 · MCP Server**
+**关卡 12 · MCP Server（已实现，2026-12-03）**
 - 动手：跑通 `mcp_server.py`，用 MCP Inspector 验证；补独立输入校验与审计日志
 - 验收：第三方客户端能发现并调用 3 个工具，写操作仍返回待审批
 - 面试点：MCP 在 Agent 生态里的位置、resources 与 tools 的区别
+- 落地：`mcp_server.py` 暴露 3 工具 + 2 只读 resource；入口独立校验（复用 `TOOL_ARGS_MODELS` + MCP 长度/路径限制）、`mcp_audit.jsonl` 审计；Inspector CLI 验证 tools/list 与 save_chart → NEEDS_APPROVAL；`tests/test_mcp_server.py` 3 条 stdio 端到端用例，全套 129 passed
 
 **关卡 13 · CI 回归门禁**
 - 动手：GitHub Actions 每次 PR 跑 `pytest` + `run_eval.py`，关键切片分数下降即 block 合并
@@ -309,7 +310,7 @@ Agent 的失败是非确定性的，没有 trace 就等于没有调试手段。
 - [x] 30+ 条 golden set（现有 34 条），五项指标 + 轨迹保真度有实测数字与口径
 - [ ] 写操作 100% 命中审批，审批后可断点恢复且幂等生效
 - [ ] 至少一条「工具报错 → 重试 → 成功」的完整 trace
-- [ ] MCP Server 可被第三方客户端发现
+- [x] MCP Server 可被第三方客户端发现（Inspector CLI + stdio 客户端实测，3 工具 / 2 resource）
 - [ ] CI 门禁真实拦下过一次回归
 - [ ] 可公网访问的 Demo + 首屏信息完整的 README
 - [ ] 同源托管的 Web 演示页（关卡 19）：四步场景可点、审批前后 `run_id` 一致、轨迹按 `run_id` 可查
