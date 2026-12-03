@@ -4,8 +4,9 @@
 对应 `PLAN.md` 的关卡清单。请把它当成「施工图纸」，不要当成成品直接写进简历——
 面试官问的正是这些留白处你怎么决策、踩了什么坑。
 
-> **在线 Demo（公网）**：`<PUBLIC_DEMO_URL>` ← 占位符。当前仓库只交付部署脚本与文档，
-> 按「关卡 15」一节部署后把真实链接替换到这里；**不要把占位符写进简历**。
+> **在线 Demo（公网）**：`https://agent-demo-console.app.workbuddy.host/?sharecode=DFLSNYBUQJ`
+> 2026-12-03 上线：真实模型（`LLM_MODE=api`）+ 关卡 20 三道门（访问口令 / 60 次每分 / 日预算 2 USD）。
+> 首页与 `/health` 匿名可达；调用 `/ask` 等接口需在页面右上角输入演示口令，**口令不写进仓库，演示时单独提供**。
 > **本地 Demo**：`docker compose up --build` 后打开 `http://localhost:8000/`（零 npm、零 API key，详见快速开始）。
 
 ## 场景选择
@@ -727,7 +728,7 @@ Docker 实测（2026-11-28）：`docker build -t agent-starter-web .` 成功；�
 `/traces`、`/memory`、`/artifacts` 仍不按用户归属隔离——完整版需要接登录与数据隔离（可作为下一关）。
 所以真正兜底的永远是平台侧 key 额度，代码护栏只是让误用不会立刻烧穿。
 
-## 关卡 15 · 部署与文档（脚本与文档已交付，公网链接待填）
+## 关卡 15 · 部署与文档（本地 Docker + 公网 Demo 已上线）
 
 ### 一条命令启动与验收
 
@@ -743,13 +744,22 @@ docker compose down           # 停止；加 -v 可清掉运行期命名卷
 启动脚本会轮询 `/health`，最多等 30 秒，失败时提示 `docker compose logs -f app`。
 Compose 用 `${VAR:-default}` 插值：没有 `.env` 时默认 mock，零 API key；有 `.env` 时沿用其中的模型配置。
 
-### 公网 Demo 链接（部署后替换首屏占位符）
+### 公网 Demo 链接（2026-12-03 已上线）
 
-本仓库当前**只交付部署脚本与文档**，`<PUBLIC_DEMO_URL>` 是占位符，不要写进简历。
-拿到公网链接的流程：把代码推到 Git 远端 → 在云服务商（Cloud Studio / CloudBase / 自建服务器均可）
-以 `Dockerfile` 构建并映射 8000 端口 → 显式设置 `LLM_MODE` 与模型密钥 → 访问 `/health` 确认 `ok`
-→ 把链接填回本文首屏与 `DEPLOYMENT.md` 第 11 节。详细命令与检查清单见 `DEPLOYMENT.md` 第 11 节。
-**公网环境必须配置鉴权与隔离**后再开放 `/ask`、`/approve`、`/artifacts`，当前实现默认无鉴权。
+> **公网 Demo**：`https://agent-demo-console.app.workbuddy.host/?sharecode=DFLSNYBUQJ`
+
+通过 WorkBuddy「发布为应用」把 `agent-starter-publish/` 部署成单端口 HTTP 服务
+（沙箱内 `sh serve.sh` → uvicorn 监听 `$PORT`），与本地 Docker 路径的区别：
+
+- 发布目录是**脱敏副本**：只含 `agent/`、`web/`、`requirements.txt`、`serve.sh` 与运行时 `.env`；
+  不含 trace、评测产物、`面试.md`、测试与开发脚本。发布工具按目录打包，`.dockerignore` 不生效。
+- 线上跑真实模型，且关卡 20 三道门已开启：`/`、`/health`、静态资源匿名可达，
+  其余接口（含 `/ask`、`/approve`、`/artifacts`）需 `X-Demo-Token`。**口令不写进仓库**。
+- `serve.sh` 是发布沙箱专用启动脚本（`$PORT` 为空时兜底 3000），**重新发布时不要删**；
+  首次直接用 `--port $PORT` 会因变量展开为空而启动失败。
+- 更新方式：在对话里说「更新发布」，覆盖线上版本但**链接保持不变**；下线说「下线这个应用」。
+
+完整流程、检查清单与踩坑记录见 `DEPLOYMENT.md` 第 11.3 节。
 
 ### 架构图、trace 证据与验收材料
 
@@ -793,12 +803,15 @@ Compose 用 `${VAR:-default}` 插值：没有 `.env` 时默认 mock，零 API ke
 ### 局限性（面试主动讲）
 
 - `traces.jsonl` / checkpoint / memory 都是单机 JSON 原子写，不是分布式存储；生产换 Redis / DB 并做用户隔离。
-- `/artifacts` 无鉴权、不按 `run_id` 分目录；公网 Demo 只用于只读演示，不能当多租户服务。
+- `/traces` / `/memory` / `/artifacts` 已由关卡 20 共享口令统一保护，但仍不按用户归属隔离、`/artifacts` 不按 `run_id` 分目录；口令所有人共用，公网 Demo 只能当演示台，不能当多租户服务。
 - SQL 白名单与正则注入检测是教学级实现；强隔离需要容器、低权限账号、seccomp / Job Object 与完整审计。
 - bench 只有 20 次（成本优化对比 12 问），p95 不稳定，不能当生产 SLO；单价来自 `.env`，不是官方报价。
 - 上下文 token 是工程估算而非厂商计费 token；短期摘要是确定性抽取，没调 LLM，质量不如模型摘要。
+- 「报错后重试」场景是 mock 预设轨迹；线上 `LLM_MODE=api` 时模型会先 `describe_table` 预检并绕开错误 SQL，
+  **不保证复现 ERROR→OK**。讲重试机制请用本地 mock trace 证据（`docs/assets/trace_retry.svg`），
+  公网上改演示「信息不足拒答」，别拿这个按钮当重试证据。
 - 主动不做 SSE 流式、LangGraph 内置 checkpointer、本地量化模型三方对照；这些是取舍或未做项，已在对应关卡标明。
-- 公网链接当前为占位符；没有真实部署链接前，不要把本项目的「部署交付」写进简历。
+- 公网链接已于 2026-12-03 上线，但演示台受共享口令与日预算约束，且平台免费额度不承诺 SLA；简历写「已部署可访问的 Agent 演示台」并附链接，同时放 Git 仓库与本地启动命令，面试前一周打开链接复验一次。
 
 ## 关卡索引
 
@@ -851,7 +864,7 @@ Compose 用 `${VAR:-default}` 插值：没有 `.env` 时默认 mock，零 API ke
 （`docs/assets/trace_retry.svg`，run_id `4c22cd7dd4bd`）、一节「这个 Agent 拒绝做什么」、
 一节「失败复盘：指标一升一降时我怎么决策」（均在「关卡 15」一节）、
 本地 Web 演示页入口与四步场景（关卡 19）、一个可公网访问的 Demo 链接
-（**首屏占位符，部署后替换；未替换前不算交付**）。
+（2026-12-03 已上线，链接见首屏；真实模型 + 关卡 20 三道门，演示口令单独提供）。
 
 ### 目标中小厂时的额外交付标准
 
@@ -863,7 +876,7 @@ Compose 用 `${VAR:-default}` 插值：没有 `.env` 时默认 mock，零 API ke
 - [ ] 云 API 与本地量化模型的**质量 / 延迟 / 成本三方对照**（关卡 16）
 - [x] 一条命令启动：`docker compose up --build` / `start.bat` / `./start.sh`（关卡 15；断网与模型超时预演仍待关卡 17）
 - [x] 同源托管的 Web 演示页：四步场景可点、审批前后 `run_id` 一致、轨迹按 `run_id` 可查（关卡 19）
-- [ ] 可公网访问的 Demo 链接并替换 README 首屏占位符（关卡 15，**当前未完成**）
+- [x] 可公网访问的 Demo 链接并替换 README 首屏（关卡 15，2026-12-03 已上线；公网实测 `/health`、首页 200、无口令 401、真实模型问答返回 `run_id`）
 - [ ] 需求边界、验收标准、变更控制写清楚，两个 STAR 故事按「约束 → 交付 → 成本 → 验收」讲（关卡 18）
 - [ ] 简历项目段把**约束条件写在最前面**，而不是只报指标
 

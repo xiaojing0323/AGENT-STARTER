@@ -19,6 +19,7 @@ from fastapi import HTTPException
 
 from agent import main as main_mod
 from agent import trace as trace_mod
+from agent.auth import AccessGuard
 from agent.checkpoint import (
     COMPLETED,
     REJECTED,
@@ -45,6 +46,8 @@ def env(monkeypatch, tmp_path):
     monkeypatch.setattr(main_mod, "_executor", executor)
     monkeypatch.setattr(main_mod, "_traces", {})
     monkeypatch.setattr(main_mod, "get_llm", lambda: MockLLM(script="write"))
+    # 关卡 20：本机 .env 配置 DEMO_TOKEN 后，本关 ASGI 用例仍在鉴权关闭语义下跑。
+    monkeypatch.setattr(main_mod, "_guard", AccessGuard())
     return {"store": store, "executor": executor, "tmp": tmp_path}
 
 

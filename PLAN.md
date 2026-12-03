@@ -303,15 +303,17 @@ Agent 的失败是非确定性的，没有 trace 就等于没有调试手段。
 - 面试点：p95 9 秒、账单翻倍从哪里下手；为什么缓存不能碰写操作与历史依赖问题；
   为什么流式是主动取舍而不是没做完。
 
-**关卡 15 · 部署与文档（脚本 / 文档已交付，公网链接待填）**
+**关卡 15 · 部署与文档（本地 Docker + 公网 Demo 已上线，2026-12-03）**
 - 动手：Docker 部署到可公网访问的地址；按 README 的「完成时清单」补齐指标表、架构图、失败复盘、局限性
 - 落地：`Dockerfile` 改为非 root + `/app/runtime`；新增 `docker-compose.yml`、`start.bat` / `start.sh`
   一条命令启动；README 补 Mermaid 架构图、`docs/assets/trace_retry.svg` 重试 trace 证据、
   「这个 Agent 拒绝做什么」「失败复盘：指标一升一降时我怎么决策」「局限性」，并补 `DEPLOYMENT.md` 第 11 节
-- 验收状态：本地 `docker compose up --build` 路径已交付；**公网 Demo 链接当前为 `<PUBLIC_DEMO_URL>` 占位符，
-  按用户选择只交付脚本与文档，部署后必须替换首屏才满足验收**
+- 验收状态：本地 `docker compose up --build` 路径已交付；**公网 Demo 于 2026-12-03 通过 WorkBuddy
+  「发布为应用」上线**（真实模型 + 关卡 20 三道门），链接已回填 README 首屏与 `DEPLOYMENT.md` 11.3。
+  发布踩坑：沙箱把 `$PORT` 展开为空导致 uvicorn 报 `Option '--port' requires an argument`，
+  由发布目录的 `serve.sh`（`${PORT:-3000}` 兜底）解决，重新发布时不要删。
 - 面试点：仓库首屏就是面试官给你的 10 秒；成本降但 p95 升时先看不可退让的闸门；
-  公网 Demo 没上线就不要写进简历
+  公网 Demo 是「可访问的演示台」而非多租户服务，讲清共享口令与平台侧 key 额度两道防线的分工
 
 ## 六、常见卡点
 

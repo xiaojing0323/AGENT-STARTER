@@ -185,7 +185,7 @@ p50 4222.55 → 1.16 ms（重复问快路径），p95 5374.94 → 6175.68 ms（*
 
 ---
 
-## 11. 关卡 15 · 一条命令部署交付（脚本与文档已交付，公网链接待填）
+## 11. 关卡 15 · 一条命令部署交付（本地 Docker + 公网 Demo 已上线）
 
 ### 11.1 交付物
 
@@ -218,43 +218,76 @@ Compose 通过 `${VAR:-default}` 插值：没有 `.env` 时默认 `LLM_MODE=mock
 想跑 mock 演示就显式 `LLM_MODE=mock docker compose up --build`。容器内 trace / checkpoint /
 memory / 图表都写到 `demo-runtime` 卷，不会覆盖宿主机文件。
 
-### 11.3 公网部署流程（链接待填）
+### 11.3 公网部署流程（2026-12-03 已上线）
+
+> **公网 Demo**：`https://agent-demo-console.app.workbuddy.host/?sharecode=DFLSNYBUQJ`
+> 部署方式 / 日期：WorkBuddy「发布为应用」HTTP 沙箱 / 2026-12-03
+> 启动脚本：`sh serve.sh`（uvicorn 监听 `$PORT`，端口 3000）
+> 运行模式：`LLM_MODE=api` 真实模型；关卡 20 三道门开启（共享口令 / 60 次每分 / 200 请求每日 / 2 USD 每日）
+
+**路径 A · 当前线上（WorkBuddy 发布为应用）**
+
+1. 发布源目录是 `F:\PXJ_project\plan\agent-starter-publish`，**脱敏副本**：只含
+   `agent/`、`web/`、`requirements.txt`、`serve.sh`、`.env.example` 与运行时 `.env`；
+   不含 `.git`、`.venv`、`tests/`、`evals/`、`docs/`、`checkpoints/`、`artifacts/`、
+   `*.jsonl`、`bench_results*.json`、`面试.md`、`mcp_server.py`。
+   发布工具按目录打包，`.dockerignore` 对它不生效，所以只能靠「目录里没有」来保证。
+2. `.env` 必须设 `LLM_MODE=api`、真实 key、`LLM_BASE_URL`、两个单价，以及
+   `DEMO_TOKEN` / `RATE_LIMIT_PER_MINUTE` / `DAILY_REQUEST_LIMIT` / `DAILY_BUDGET_USD`。
+   **顺序不能颠倒**：先把模型平台的 key 日额度调到最低可接受值，再上线。
+   `.env` 会随源码包上传，但访客只能走 HTTP；**口令与密钥都不写进仓库**。
+3. 启动命令固定为 `sh serve.sh`。首次发布直接用
+   `uvicorn agent.main:app --host 0.0.0.0 --port $PORT` 失败：沙箱把 `$PORT` 展开为空，
+   uvicorn 报 `Error: Option '--port' requires an argument.`，60 秒内未在 3000 端口监听。
+   `serve.sh` 用 `${PORT:-3000}` 在 shell 内二次兜底解决，**重新发布时不要删这个文件**。
+4. 发布后实测（2026-12-03）：`/health` 返回 `status: ok` / `llm_mode: api` /
+   `access_control.enabled: true`；首页 200；无口令 POST `/ask` 返回 401；
+   带口令的真实模型问答返回 `answer` 与 `run_id`。
+5. 更新：在对话里说「更新发布」，覆盖线上版本但**链接不变**；下线说「下线这个应用」，
+   应用与数据保留；管理入口「设置—数据管理—应用」。
+   面试前一周打开链接复验一次，简历同时放 Git 仓库与本地启动命令。
+
+**路径 B · 备选（自建服务器 / 云服务商）**
 
 1. 把仓库推到可访问的 Git 远端：`git remote -v` 当前为
    `https://github.com/xiaojing0323/AGENT-STARTER.git`。
-2. 在云服务商（Cloud Studio / CloudBase / 腾讯云轻量服务器 / 自建服务器均可）
-   以 `Dockerfile` 构建镜像，映射容器 8000 端口到公网 HTTP 入口；按服务商要求配 HTTPS 与域名。
-3. **公网环境显式设置** `LLM_MODE`（mock 或 api）、`LLM_API_KEY`、`LLM_BASE_URL` 与单价；
-   不要把密钥写进 Dockerfile 或提交到仓库。
-   用真实 key 时按关卡 20 补三道门：`DEMO_TOKEN`（随机长串）、`RATE_LIMIT_PER_MINUTE`、
-   `DAILY_REQUEST_LIMIT`；要按成本封顶再设 `DAILY_BUDGET_USD` 并填两个单价。
-   **顺序不能颠倒**：先把模型平台的 key 日额度调到最低可接受值，再上线。
-4. 访问 `<公网域名>/health` 确认返回 `ok`，再跑一遍四步演示，确认审批前后 `run_id` 一致、
+2. 以 `Dockerfile` 构建镜像，映射容器 8000 端口到公网 HTTP 入口，按服务商要求配 HTTPS 与域名。
+3. 显式设置 `LLM_MODE` / `LLM_API_KEY` / `LLM_BASE_URL` 与单价，按关卡 20 补三道门；
+   同样先调平台侧 key 日额度，不要把密钥写进 Dockerfile 或提交到仓库。
+4. 访问 `/health` 确认 `ok`，再跑一遍四步演示，确认审批前后 `run_id` 一致、
    图表可由 `/artifacts/{path}` 同源回传。
-5. 把真实地址替换 `README.md` 首屏与下面的占位符，并记录部署日期与服务商：
-
-> **公网 Demo**：`<PUBLIC_DEMO_URL>`（占位符，**尚未部署**；填写格式示例：`https://your-demo.example.com`）
-> 部署服务商 / 日期：__________ ｜ 镜像 tag：__________
 
 ### 11.4 发布前检查清单
 
-- [ ] `/health` 返回 `ok`，且 `llm_mode` 与现场演示口径一致（mock 必须在页面醒目提示）
-- [ ] 四步演示全通；审批 `run_id` 不变、`replayed_calls=1`；轨迹可按 `run_id` 查询
-- [ ] 密钥只通过环境变量注入；`git status` 无 `.env` 变更被提交
-- [ ] 关卡 20 三道门已开启：`DEMO_TOKEN` 已设、限流与日请求上限已配；未设口令时 `/ask`、`/approve`、`/artifacts` 是裸接口，禁止上线
-- [ ] 用真实 key 前，**先在模型平台把日额度调到最低可接受值**；`DAILY_BUDGET_USD>0` 时两个单价必须都填，否则记 0 成本不触发预算闸门
-- [ ] 多用户归属隔离仍未做（`/traces`、`/memory`、`/artifacts` 不按用户隔离）；公网版宣称"演示"而非"多租户服务"
+- [x] `/health` 返回 `ok`，`llm_mode=api` 与现场演示口径一致（2026-12-03 公网实测）
+- [x] 无口令 `POST /ask` 返回 401，带口令的真实模型问答返回 `answer` + `run_id`（2026-12-03 公网实测）
+- [x] 四步演示公网实测（2026-12-03）：正常问答 / 写操作审批 / 注入被拦 均按预期；审批 `run_id` 不变、
+  `replayed_calls=1`、`replay_source=executor`、暂停前 3 次 LLM / 恢复后 2 次，
+  `/artifacts/charts/region.svg` 返回 200 的真实 SVG（596 字节，`sandbox: path_whitelist`）
+- **已知偏差｜「报错后重试」按钮在真实模型下不复现 ERROR→OK**：该轨迹由
+  `agent/llm.py` 的 `MOCK_TRAJECTORIES["retry"]` 驱动，`LLM_MODE=api` 时不生效（实测 3 步工具全 OK）。
+  进一步诱导「字段不存在就换字段重试」也不行：模型先 `describe_table` 预检，在报错前就绕开了。
+  面试改点「信息不足拒答」（`查询不存在的订单表并给出结论`，实测 `query_sql -> ERROR: no such table: orders`，
+  模型如实拒答不编数字）；完整的 ERROR→回灌→重试成功 机制用 `docs/assets/trace_retry.svg`
+  （run_id `4c22cd7dd4bd`）的本地 mock trace 讲，两层证据分开说清。
+- [ ] 轨迹按 `run_id` 查询、断网 / 模型超时降级预演（关卡 17 待办）
+- [x] 密钥只放在发布副本 `.env`，主仓库 `git status` 无 `.env` 变更被提交；口令与密钥均不写进仓库
+- [x] 关卡 20 三道门已开启：`DEMO_TOKEN` 已设、60 次/分限流、200 请求/日、2 USD/日预算；未设口令时 `/ask`、`/approve`、`/artifacts` 是裸接口，禁止上线
+- [x] `DAILY_BUDGET_USD>0` 且两个单价（输入 2 / 输出 8）均已填，成本按 trace 的 `cost_usd` 记账，预算闸门有效
+- [ ] **先在模型平台把 key 日额度调到最低可接受值**（平台侧操作，代码无法验证，由部署方确认）；这是比代码护栏更硬的一道防线
+- [x] 多用户归属隔离确认未做（`/traces`、`/memory`、`/artifacts` 不按用户隔离）；公网版宣称「演示」而非「多租户服务」，已写入 README「局限性」
 - [ ] 运行期卷有容量与清理策略；日志留存与 trace 脱敏符合数据边界
 - [ ] 断网 / 模型超时降级路径已预演（关卡 17 待办）
-- [ ] README 首屏占位符已替换为真实链接，否则不算「可公网访问的 Demo」
+- [x] README 首屏占位符已替换为真实链接，`DEPLOYMENT.md` 11.3 与 `PLAN.md` 关卡 15 同步收口
 
 ### 11.5 证据索引
 
 指标表在 `README.md`「完成时的 README 必须包含」与 `docs/04-评测与数据.md`；
 trace 证据图在 `docs/assets/trace_retry.svg`，由 `LLM_MODE=mock` + `MOCK_TRAJECTORY=retry`
 跑 `demo.py` 得到；架构图是 `README.md`「架构」一节的 Mermaid 代码块。
-本关**没有**把公网链接写成既成事实：链接拿到之前，简历只能写「具备 Docker 一键部署能力」，
-不能写「已上线」。
+本关于 2026-12-03 完成公网部署，README 首屏与 11.3 已填入真实链接并留有公网实测记录；
+简历可以写「已部署可访问的 Agent 演示台」并附链接，但不能写成「多租户生产服务」——
+共享口令与用户归属隔离的边界见 README「局限性」。
 
 ---
 

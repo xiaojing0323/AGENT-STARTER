@@ -17,6 +17,7 @@ from fastapi.testclient import TestClient
 
 from agent import main as main_mod
 from agent import trace as trace_mod
+from agent.auth import AccessGuard
 from agent.checkpoint import CheckpointStore
 from agent.llm import MockLLM
 from agent.memory import MemoryStore
@@ -43,6 +44,9 @@ def env(monkeypatch, tmp_path):
     monkeypatch.setattr(main_mod, "_executor", ToolExecutor(output_dir=tmp_path / "charts"))
     monkeypatch.setattr(main_mod, "_traces", {})
     monkeypatch.setattr(main_mod, "get_llm", lambda: MockLLM(script="region"))
+    # 关卡 20：本机 .env 若配置了 DEMO_TOKEN（如准备发布时），本关的 HTTP 契约
+    # 测试仍应在「鉴权关闭」语义下运行，否则 9 个用例会被 401 误伤。
+    monkeypatch.setattr(main_mod, "_guard", AccessGuard())
     return {"tmp": tmp_path, "trace_path": trace_path}
 
 

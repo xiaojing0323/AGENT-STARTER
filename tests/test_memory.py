@@ -18,6 +18,7 @@ from fastapi.testclient import TestClient
 
 from agent import main as main_mod
 from agent import trace as trace_mod
+from agent.auth import AccessGuard
 from agent.checkpoint import COMPLETED, WAITING, CheckpointStore
 from agent.graph import run_agent_graph
 from agent.llm import MockLLM
@@ -90,6 +91,8 @@ def env(monkeypatch, tmp_path):
                         ToolExecutor(output_dir=tmp_path / "charts"))
     monkeypatch.setattr(main_mod, "_traces", {})
     monkeypatch.setattr(main_mod, "get_llm", lambda: MockLLM(script="region"))
+    # 关卡 20：本机 .env 配置 DEMO_TOKEN 后，本关 HTTP 用例仍在鉴权关闭语义下跑。
+    monkeypatch.setattr(main_mod, "_guard", AccessGuard())
     return {"memory": memory, "tmp": tmp_path, "trace_path": trace_path}
 
 
