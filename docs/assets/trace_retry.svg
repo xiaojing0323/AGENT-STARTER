@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="940" height="430" viewBox="0 0 940 430" role="img" aria-label="工具报错回调重试成功 trace 时间线">
+  <style>
+    text { font-family: "Microsoft YaHei", "PingFang SC", sans-serif; fill: #1f2937; }
+    .title { font-size: 18px; font-weight: 700; }
+    .meta { font-size: 12px; fill: #6b7280; }
+    .label { font-size: 13px; font-weight: 600; }
+    .detail { font-size: 12px; fill: #4b5563; }
+    .box { fill: #f9fafb; stroke: #d1d5db; rx: 6; }
+    .error { fill: #fef2f2; stroke: #f87171; }
+    .ok { fill: #f0fdf4; stroke: #34d399; }
+    .line { stroke: #9ca3af; stroke-width: 2; marker-end: url(#arrow); }
+  </style>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#9ca3af"/>
+    </marker>
+  </defs>
+  <rect width="940" height="430" fill="#ffffff"/>
+  <text class="title" x="30" y="36">一次请求 = 一个 trace：护栏报错 → 错误回灌 → 重试成功</text>
+  <text class="meta" x="30" y="58">run_id 4c22cd7dd4bd · loop · mock 固定轨迹 retry · 时间戳为相对经过毫秒（ts_ms），不是墙钟时间</text>
+
+  <rect class="box" x="30" y="82" width="180" height="62"/>
+  <text class="label" x="44" y="105">guardrail · 0.47ms</text>
+  <text class="detail" x="44" y="126">注入检测通过，blocked=false</text>
+
+  <rect class="box" x="242" y="82" width="180" height="62"/>
+  <text class="label" x="256" y="105">run_start · 1.56ms</text>
+  <text class="detail" x="256" y="126">问题「销售额最高的产品」</text>
+
+  <rect class="box" x="454" y="82" width="180" height="62"/>
+  <text class="label" x="468" y="105">llm · 1.93ms</text>
+  <text class="detail" x="468" y="126">tool_call: query_sql(DELETE…)</text>
+
+  <rect class="error" x="666" y="82" width="244" height="62"/>
+  <text class="label" x="680" y="105" fill="#b91c1c">tool_events[0] · ERROR</text>
+  <text class="detail" x="680" y="126">护栏拦截：只允许 SELECT / WITH</text>
+
+  <line class="line" x1="210" y1="113" x2="238" y2="113"/>
+  <line class="line" x1="422" y1="113" x2="450" y2="113"/>
+  <line class="line" x1="634" y1="113" x2="662" y2="113"/>
+
+  <path d="M 788 144 L 788 178 L 120 178 L 120 212" fill="none" class="line"/>
+  <text class="meta" x="350" y="172">错误作为 role=tool observation 回灌，模型下一轮自行改合法 SQL</text>
+
+  <rect class="box" x="30" y="216" width="180" height="62"/>
+  <text class="label" x="44" y="239">llm · 3.42ms</text>
+  <text class="detail" x="44" y="260">第二次 tool_call: query_sql</text>
+
+  <rect class="ok" x="242" y="216" width="180" height="62"/>
+  <text class="label" x="256" y="239" fill="#047857">tool · 4.84ms</text>
+  <text class="detail" x="256" y="260">SELECT 白名单通过，ok=true</text>
+
+  <rect class="box" x="454" y="216" width="180" height="62"/>
+  <text class="label" x="468" y="239">llm · 5.07ms</text>
+  <text class="detail" x="468" y="260">根据 SQL 行生成答案</text>
+
+  <rect class="ok" x="666" y="216" width="244" height="62"/>
+  <text class="label" x="680" y="239" fill="#047857">final · 5.33ms</text>
+  <text class="detail" x="680" y="260">答案命中 B产品，数值来自 SQL</text>
+
+  <line class="line" x1="210" y1="247" x2="238" y2="247"/>
+  <line class="line" x1="422" y1="247" x2="450" y2="247"/>
+  <line class="line" x1="634" y1="247" x2="662" y2="247"/>
+
+  <rect x="30" y="308" width="880" height="94" fill="#f8fafc" stroke="#e2e8f0" rx="6"/>
+  <text class="label" x="46" y="332">怎么看这张图</text>
+  <text class="detail" x="46" y="354">① 失败不终止请求：非法 SQL 在执行前被拦，转成 status=ERROR observation 回灌；② 只有成功的工具执行写 tool span，</text>
+  <text class="detail" x="46" y="374">ERROR 证据在 /ask 响应的 tool_events 里，不单独占一个 span；③ 共 3 次 llm 调用、2 次 query_sql 调用、steps=3、tokens=1320。</text>
+  <text class="meta" x="46" y="394">原始 JSONL：traces_retry_evidence.jsonl（本地运行产物，可用 demo.py 复现）</text>
+</svg>

@@ -185,5 +185,74 @@ p50 4222.55 → 1.16 ms（重复问快路径），p95 5374.94 → 6175.68 ms（*
 
 ---
 
+## 11. 关卡 15 · 一条命令部署交付（脚本与文档已交付，公网链接待填）
+
+### 11.1 交付物
+
+| 文件 | 作用 |
+| --- | --- |
+| `Dockerfile` | Python 3.11-slim 镜像，非 root 用户运行，预建 `/app/runtime`，密钥不进镜像 |
+| `docker-compose.yml` | 映射 8000 端口、注入运行期路径、命名卷 `demo-runtime`、内置 `/health` 健康检查 |
+| `start.bat` / `start.sh` | Windows / POSIX 一条命令启动并轮询 `/health`，失败时打印日志命令 |
+| `.dockerignore` | 排除 `.env`、`.git`、`.venv`、本机 trace / checkpoint / 图表产物 |
+| `README.md`「关卡 15」 | 架构图、trace 证据、拒绝清单、失败复盘、局限性 |
+| `docs/assets/trace_retry.svg` | run_id `4c22cd7dd4bd` 的「报错 → 回灌 → 重试成功」trace 证据图 |
+
+### 11.2 本地一条命令验收
+
+```bash
+docker compose up --build          # Windows: .\start.bat；POSIX: ./start.sh
+# 等 /health 返回 {"status":"ok",...}
+curl.exe http://localhost:8000/health
+# 打开 http://localhost:8000/ → 一键演示：正常问答 → 写操作审批 → 注入被拦 → 报错重试
+docker compose logs -f app         # 排错
+docker compose down -v             # 停止并清运行期卷
+```
+
+本次交付只完成了 `docker compose config --quiet` 结构校验（通过）；
+本机 Docker daemon 未运行，**非 root 镜像未重新 build 实测**。2026-11-28 的 425 MB 镜像实测记录发生在
+Dockerfile 加非 root 用户之前，引用时要说清时间点，不能拿它证明本次镜像已跑通。
+
+Compose 通过 `${VAR:-default}` 插值：没有 `.env` 时默认 `LLM_MODE=mock`、零 API key，
+适合陌生人验证；有 `.env` 时沿用其中的模型与单价配置。若本机 `.env` 指向真实模型，
+想跑 mock 演示就显式 `LLM_MODE=mock docker compose up --build`。容器内 trace / checkpoint /
+memory / 图表都写到 `demo-runtime` 卷，不会覆盖宿主机文件。
+
+### 11.3 公网部署流程（链接待填）
+
+1. 把仓库推到可访问的 Git 远端：`git remote -v` 当前为
+   `https://github.com/xiaojing0323/AGENT-STARTER.git`。
+2. 在云服务商（Cloud Studio / CloudBase / 腾讯云轻量服务器 / 自建服务器均可）
+   以 `Dockerfile` 构建镜像，映射容器 8000 端口到公网 HTTP 入口；按服务商要求配 HTTPS 与域名。
+3. **公网环境显式设置** `LLM_MODE`（mock 或 api）、`LLM_API_KEY`、`LLM_BASE_URL` 与单价；
+   不要把密钥写进 Dockerfile 或提交到仓库。
+4. 访问 `<公网域名>/health` 确认返回 `ok`，再跑一遍四步演示，确认审批前后 `run_id` 一致、
+   图表可由 `/artifacts/{path}` 同源回传。
+5. 把真实地址替换 `README.md` 首屏与下面的占位符，并记录部署日期与服务商：
+
+> **公网 Demo**：`<PUBLIC_DEMO_URL>`（占位符，**尚未部署**；填写格式示例：`https://your-demo.example.com`）
+> 部署服务商 / 日期：__________ ｜ 镜像 tag：__________
+
+### 11.4 发布前检查清单
+
+- [ ] `/health` 返回 `ok`，且 `llm_mode` 与现场演示口径一致（mock 必须在页面醒目提示）
+- [ ] 四步演示全通；审批 `run_id` 不变、`replayed_calls=1`；轨迹可按 `run_id` 查询
+- [ ] 密钥只通过环境变量注入；`git status` 无 `.env` 变更被提交
+- [ ] **补鉴权与用户隔离**后再开放 `/ask`、`/approve`、`/artifacts`；当前实现默认无鉴权
+- [ ] 运行期卷有容量与清理策略；日志留存与 trace 脱敏符合数据边界
+- [ ] 断网 / 模型超时降级路径已预演（关卡 17 待办）
+- [ ] README 首屏占位符已替换为真实链接，否则不算「可公网访问的 Demo」
+
+### 11.5 证据索引
+
+指标表在 `README.md`「完成时的 README 必须包含」与 `docs/04-评测与数据.md`；
+trace 证据图在 `docs/assets/trace_retry.svg`，由 `LLM_MODE=mock` + `MOCK_TRAJECTORY=retry`
+跑 `demo.py` 得到；架构图是 `README.md`「架构」一节的 Mermaid 代码块。
+本关**没有**把公网链接写成既成事实：链接拿到之前，简历只能写「具备 Docker 一键部署能力」，
+不能写「已上线」。
+
+---
+
 关联文件：`bench.py`（产出 `bench_results.json`）、`evals/run_eval.py`、`README.md` 的指标表、
-`web/`（关卡 19 演示台）、`.dockerignore`、`PLAN.md` 关卡 16~19。
+`web/`（关卡 19 演示台）、`Dockerfile`、`docker-compose.yml`、`start.bat` / `start.sh`、
+`.dockerignore`、`docs/assets/trace_retry.svg`、`PLAN.md` 关卡 15~19。

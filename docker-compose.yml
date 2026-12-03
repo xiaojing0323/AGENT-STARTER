@@ -1,0 +1,34 @@
+services:
+  app:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      # 未设置 .env 时默认 mock：陌生人无需 API key 即可跑通四步演示。
+      # 本地已有 .env 时会读取其中的值；公网部署请显式设置 LLM_MODE=api。
+      LLM_MODE: ${LLM_MODE:-mock}
+      LLM_MODEL: ${LLM_MODEL:-deepseek-chat}
+      LLM_BASE_URL: ${LLM_BASE_URL:-https://api.deepseek.com}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_INPUT_PRICE_PER_MILLION: ${LLM_INPUT_PRICE_PER_MILLION:-0}
+      LLM_OUTPUT_PRICE_PER_MILLION: ${LLM_OUTPUT_PRICE_PER_MILLION:-0}
+      AGENT_IMPL: ${AGENT_IMPL:-loop}
+      ENABLE_RUN_PYTHON: ${ENABLE_RUN_PYTHON:-false}
+      LANGFUSE_ENABLED: ${LANGFUSE_ENABLED:-false}
+      SEMANTIC_CACHE_ENABLED: ${SEMANTIC_CACHE_ENABLED:-false}
+      LLM_ROUTING_ENABLED: ${LLM_ROUTING_ENABLED:-false}
+      TRACE_PATH: /app/runtime/traces.jsonl
+      CHECKPOINT_DIR: /app/runtime/checkpoints
+      CHART_OUTPUT_DIR: /app/runtime/artifacts/charts
+      MEMORY_DIR: /app/runtime/memory
+    volumes:
+      - demo-runtime:/app/runtime
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+
+volumes:
+  demo-runtime:

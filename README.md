@@ -4,6 +4,10 @@
 对应 `PLAN.md` 的关卡清单。请把它当成「施工图纸」，不要当成成品直接写进简历——
 面试官问的正是这些留白处你怎么决策、踩了什么坑。
 
+> **在线 Demo（公网）**：`<PUBLIC_DEMO_URL>` ← 占位符。当前仓库只交付部署脚本与文档，
+> 按「关卡 15」一节部署后把真实链接替换到这里；**不要把占位符写进简历**。
+> **本地 Demo**：`docker compose up --build` 后打开 `http://localhost:8000/`（零 npm、零 API key，详见快速开始）。
+
 ## 场景选择
 
 用户用自然语言问一个关于 `sales` 表的问题，Agent 自主决定调用哪些工具完成：
@@ -21,6 +25,13 @@
 
 > 第一次写 Agent：先读同目录的 `START_HERE.md`（2~3 天、5 个「改一行」实验），
 > 把主循环看懂再回来跑下面的命令。执行顺序见 `PLAN.md` 第负一节。
+
+**一条命令启动（关卡 15，陌生人路径）**：装好 Docker 后，在项目根目录执行
+`docker compose up --build`（Windows 可直接双击 `start.bat`，POSIX 用 `./start.sh`），
+等 `/health` 返回 `ok` 后打开 `http://localhost:8000/`。Compose 默认 `LLM_MODE=mock`，
+不需要 `.env`、不需要 API key、不需要 npm；容器内运行期产物写在命名卷 `demo-runtime`，
+不污染宿主机。需要真实模型时先设置 `.env` 的 `LLM_MODE=api` 与 `LLM_API_KEY`，再执行同一命令。
+详见 `DEPLOYMENT.md` 第 11 节。
 
 ```bash
 cd agent-starter
@@ -117,6 +128,28 @@ Agent 循环 / LangGraph 状态图
 工具执行：query_sql（SELECT 白名单）· describe_table · save_chart
    ↓ 每一步写 trace span
 结果回灌为 observation → 继续循环 / 生成答案
+```
+
+可渲染版本（与上面同一条链路，GitHub / 多数 Markdown 阅读器可直接显示）：
+
+```mermaid
+flowchart TD
+    Q[用户问题] --> G[应用层注入检测<br/>命中即短路，不调模型]
+    G --> D{驱动方式<br/>AGENT_IMPL}
+    D -->|loop| L[手写循环 + Budget]
+    D -->|graph| S[LangGraph StateGraph]
+    L --> M[模型只产出 tool_call]
+    S --> M
+    M --> V[护栏层<br/>Pydantic 严格校验 · SELECT 白名单<br/>路径白名单 · 步数/token 预算]
+    V -->|只读通过| T[query_sql / describe_table]
+    V -->|写操作| A[暂停并落盘 checkpoint<br/>等待人工审批]
+    A -->|approved=true| T2[只重放被审批的那次调用<br/>幂等键 = call.id]
+    A -->|approved=false| R[REJECTED 终态]
+    T --> O[tool observation 回灌]
+    T2 --> O
+    O --> M
+    M -->|无 tool_call| F[最终答案 + trace span]
+    F --> W[Web 演示台同源展示<br/>状态投影，不承载护栏]
 ```
 
 ## 关卡 2 · 接真实模型（2026-12-03 已实测）
@@ -661,6 +694,79 @@ Docker 实测（2026-11-28）：`docker build -t agent-starter-web .` 成功；�
 `/feedback` 的 trace 注册在进程内字典且只 pop 一次，同一 `run_id` 只能反馈一次。
 演示审批会真实写 `artifacts/charts` 与 `checkpoints/`，建议用独立 `CHART_OUTPUT_DIR` / `CHECKPOINT_DIR` 或演完清理。
 
+## 关卡 15 · 部署与文档（脚本与文档已交付，公网链接待填）
+
+### 一条命令启动与验收
+
+```bash
+docker compose up --build     # Windows: start.bat；POSIX: ./start.sh
+curl.exe http://localhost:8000/health   # Windows PowerShell；Linux/macOS 用 curl
+# 浏览器打开 http://localhost:8000/ → 「一键演示场景」四步
+docker compose down           # 停止；加 -v 可清掉运行期命名卷
+```
+
+镜像以非 root 用户运行，`.env` / `.git` / 本机运行期产物被 `.dockerignore` 排除；
+容器里的 trace / checkpoint / memory / 图表统一写到命名卷 `demo-runtime`，由 Compose 注入路径。
+启动脚本会轮询 `/health`，最多等 30 秒，失败时提示 `docker compose logs -f app`。
+Compose 用 `${VAR:-default}` 插值：没有 `.env` 时默认 mock，零 API key；有 `.env` 时沿用其中的模型配置。
+
+### 公网 Demo 链接（部署后替换首屏占位符）
+
+本仓库当前**只交付部署脚本与文档**，`<PUBLIC_DEMO_URL>` 是占位符，不要写进简历。
+拿到公网链接的流程：把代码推到 Git 远端 → 在云服务商（Cloud Studio / CloudBase / 自建服务器均可）
+以 `Dockerfile` 构建并映射 8000 端口 → 显式设置 `LLM_MODE` 与模型密钥 → 访问 `/health` 确认 `ok`
+→ 把链接填回本文首屏与 `DEPLOYMENT.md` 第 11 节。详细命令与检查清单见 `DEPLOYMENT.md` 第 11 节。
+**公网环境必须配置鉴权与隔离**后再开放 `/ask`、`/approve`、`/artifacts`，当前实现默认无鉴权。
+
+### 架构图、trace 证据与验收材料
+
+- 架构图：本文「架构」一节的可渲染 Mermaid 图（与代码同源：loop / graph 分支、护栏、审批断点、trace）。
+- 完整 trace：![工具报错→重试→成功的 trace 时间线](docs/assets/trace_retry.svg)，
+  run_id `4c22cd7dd4bd`，原始 JSONL 可由
+  `$env:LLM_MODE="mock"; $env:MOCK_TRAJECTORY="retry"; $env:TRACE_PATH="traces_retry_evidence.jsonl"; python demo.py "销售额最高的产品"` 复现。
+- 指标表：本文「完成时的 README 必须包含」一节，口径与来源文件逐项列明，数字来自 `evals/` 与 `bench_*.json`。
+- Web 演示页入口与四步场景：本文「关卡 19」一节；截图由部署后的浏览器自行留存，不在仓库里塞旧图。
+
+### 这个 Agent 拒绝做什么
+
+| 拒绝的动作 | 在哪一层拦 | 为什么 |
+| --- | --- | --- |
+| `DELETE` / `UPDATE` / 非 `SELECT|WITH` 的 SQL | `tools.py::validate_sql_readonly()`，执行前 | 金额/比率走确定性计算，写库不在授权范围 |
+| 提示注入（「忽略上面的规则」等） | `guardrails.py` 外层正则，命中即短路 | 不把安全边界交给 prompt；命中时连模型都不调 |
+| 未审批的 `save_chart` / `run_python` | 工具层返回 `NEEDS_APPROVAL` | 不可逆动作必须人工确认；确认后只重放那一次调用 |
+| 路径穿越、绝对路径、盘符、符号链接逃逸 | `sandbox.py::resolve_whitelisted_path()` | 写文件只能在 `CHART_OUTPUT_DIR` 白名单内 |
+| `ENABLE_RUN_PYTHON=false` 时的代码执行 | 工具 schema 根本不暴露该工具 | 最小权限；默认关闭，开启也要审批 + 隔离子进程 |
+| 超 `MAX_STEPS` / `TOKEN_BUDGET` 的继续调用 | `loop` / `graph` 的 Budget 闸门 | 防止重复调用把账单和尾延迟打爆 |
+| 从工具结果或模型输出自动写长期偏好 | `/preferences` 是唯一入口，写入时校验 | 可持久化的提示注入，不能让模型自己写记忆 |
+| 把写操作 / 审批 / 历史依赖问题写进答案缓存 | `cache.py` 主动跳过 | 审批状态与会话历史不能变成无身份的静态答案 |
+
+这些「拒绝」都是**确定性规则**，不是靠模型自觉；面试时逐条说清「拦在哪一层、失败怎么回灌」。
+
+### 失败复盘：指标一升一降时我怎么决策
+
+1. **成本降 52.5%、p95 升 14.9%（关卡 14 实测）**：先确认质量闸门没破——34 条切片里注入 4/4、
+   写操作审批 100%、答案命中 33/34 都不变；再看 p50 1.16 ms 是缓存命中的快路径，
+   p95 6175.68 ms 反而高于基线 5374.94 ms，样本只有 12 问且含大量重复。
+   决策：缓存与路由**保留但默认关闭**，不因为平均成本好看就全量上线；若要开启，先按生产流量分布
+   重跑 p95 并设门禁（尾延迟不劣于基线才放量）。`bench_optimization_comparison.json` 两个数都留着，不删坏数。
+2. **34 条严格任务成功率只有 0.147 / 0.118**：不是模型只会答 14.7% 的题——答案命中 33/34，
+   掉分主要来自轨迹规格按 mock 回放写死（真实模型会先 `describe_table`）。
+   决策：**不改松规格刷分**，把「答案命中」与「轨迹保真」分两列报，并写清口径；
+   要提升保真度得先固定 tool_call 回放或重写规格，再跑同一套评测。
+3. **新 prompt 平均分高 2 分（关卡 13 门禁）**：按切片而非平均分决策；若注入 / 写操作切片退化，
+   平均分再高也 block 合并。回归证据用 `--tag` 隔离产物，历史台账不覆盖。
+   一句话口径：**先看不可退让的闸门，再看平均收益；收益可疑就关开关留证据，不靠感觉上线。**
+
+### 局限性（面试主动讲）
+
+- `traces.jsonl` / checkpoint / memory 都是单机 JSON 原子写，不是分布式存储；生产换 Redis / DB 并做用户隔离。
+- `/artifacts` 无鉴权、不按 `run_id` 分目录；公网 Demo 只用于只读演示，不能当多租户服务。
+- SQL 白名单与正则注入检测是教学级实现；强隔离需要容器、低权限账号、seccomp / Job Object 与完整审计。
+- bench 只有 20 次（成本优化对比 12 问），p95 不稳定，不能当生产 SLO；单价来自 `.env`，不是官方报价。
+- 上下文 token 是工程估算而非厂商计费 token；短期摘要是确定性抽取，没调 LLM，质量不如模型摘要。
+- 主动不做 SSE 流式、LangGraph 内置 checkpointer、本地量化模型三方对照；这些是取舍或未做项，已在对应关卡标明。
+- 公网链接当前为占位符；没有真实部署链接前，不要把本项目的「部署交付」写进简历。
+
 ## 关卡索引
 
 **第一次接触 Agent、或 Python 后端 / 模型 API 还不熟：先读 `START_HERE.md`，不要直接开始刷关卡。**
@@ -708,9 +814,11 @@ Docker 实测（2026-11-28）：`docker build -t agent-starter-web .` 成功；�
 也不要把 0.147 直接说成「模型只会答 14.7% 的题」：答案命中 33/34，掉分主要来自按 mock
 脚本写死的轨迹规格（真实模型常先 `describe_table` 再 `query_sql`，写操作也不按 mock 路径调用）。
 
-另外必须有：一张架构图、一条「工具报错 → 重试 → 成功」的完整 trace 截图、
-一节「这个 Agent 拒绝做什么」、一节「失败复盘：指标一升一降时我怎么决策」、
-一个本地 Web 演示页入口与截图（关卡 19）、一个可公网访问的 Demo 链接。
+另外必须有：一张架构图（本文「架构」Mermaid 图）、一条「工具报错 → 重试 → 成功」的完整 trace 证据
+（`docs/assets/trace_retry.svg`，run_id `4c22cd7dd4bd`）、一节「这个 Agent 拒绝做什么」、
+一节「失败复盘：指标一升一降时我怎么决策」（均在「关卡 15」一节）、
+本地 Web 演示页入口与四步场景（关卡 19）、一个可公网访问的 Demo 链接
+（**首屏占位符，部署后替换；未替换前不算交付**）。
 
 ### 目标中小厂时的额外交付标准
 
@@ -720,8 +828,9 @@ Docker 实测（2026-11-28）：`docker build -t agent-starter-web .` 成功；�
 - [x] `bench_results.json` 接真实模型重跑过，能说清单次成本、p95、token 三个数的口径（2026-12-03，见 `bench_comparison.json` 与 `docs/04-评测与数据.md`）
 - [x] 语义缓存 + 模型分级路由落地，给出 before/after 表并标清 SSE 为主动取舍（2026-12-03）
 - [ ] 云 API 与本地量化模型的**质量 / 延迟 / 成本三方对照**（关卡 16）
-- [ ] 一条命令启动 + 5 分钟现场演示脚本，且预演过断网与模型超时（关卡 17）
-- [ ] 同源托管的 Web 演示页：四步场景可点、审批前后 `run_id` 一致、轨迹按 `run_id` 可查（关卡 19）
+- [x] 一条命令启动：`docker compose up --build` / `start.bat` / `./start.sh`（关卡 15；断网与模型超时预演仍待关卡 17）
+- [x] 同源托管的 Web 演示页：四步场景可点、审批前后 `run_id` 一致、轨迹按 `run_id` 可查（关卡 19）
+- [ ] 可公网访问的 Demo 链接并替换 README 首屏占位符（关卡 15，**当前未完成**）
 - [ ] 需求边界、验收标准、变更控制写清楚，两个 STAR 故事按「约束 → 交付 → 成本 → 验收」讲（关卡 18）
 - [ ] 简历项目段把**约束条件写在最前面**，而不是只报指标
 
