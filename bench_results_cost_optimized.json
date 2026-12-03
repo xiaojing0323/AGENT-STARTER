@@ -1,0 +1,27 @@
+{
+  "impl": "loop",
+  "llm_mode": "api",
+  "requests": 12,
+  "blocked": 0,
+  "errors": 0,
+  "cache_hits": 7,
+  "cache_hit_rate": 0.583,
+  "model_calls": {
+    "deepseek-flash": 15,
+    "qwen3.8-flash": 1
+  },
+  "routing_enabled": true,
+  "fast_model": "qwen3.8-flash",
+  "latency_p50_ms": 1.16,
+  "latency_p95_ms": 6175.68,
+  "tool_p95_ms": 1.76,
+  "avg_input_tokens": 1359.1,
+  "avg_output_tokens": 108.5,
+  "avg_total_tokens": 1467.6,
+  "price_per_million_input": 2.0,
+  "price_per_million_output": 1.0,
+  "daily_requests": 1000,
+  "total_cost_usd": 0.033018,
+  "cost_per_request": 0.002752,
+  "monthly_cost_estimate": 82.55
+}

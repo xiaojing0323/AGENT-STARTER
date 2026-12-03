@@ -1,0 +1,63 @@
+{"ts_ms": 0.03, "run_id": "2a8344c036f5", "span": "guardrail", "event": "prompt_injection_check", "blocked": false, "latency_ms": 0.03}
+{"ts_ms": 0.58, "run_id": "2a8344c036f5", "span": "run_start", "question": "按区域汇总销售额", "impl": "loop", "latency_ms": 0.55}
+{"ts_ms": 1721.35, "run_id": "2a8344c036f5", "span": "llm", "input_tokens": 857, "output_tokens": 57, "tool_calls": ["describe_table"], "model": "deepseek-flash", "latency_ms": 1720.37, "input_cost_usd": 0.001714, "output_cost_usd": 5.7e-05, "cost_usd": 0.001771, "cost_priced": true}
+{"ts_ms": 1810.85, "run_id": "2a8344c036f5", "span": "tool", "tool": "describe_table", "args": {}, "ok": true, "latency_ms": 1.37, "cached": false}
+{"ts_ms": 3044.17, "run_id": "2a8344c036f5", "span": "llm", "input_tokens": 995, "output_tokens": 70, "tool_calls": ["query_sql"], "model": "deepseek-flash", "latency_ms": 1232.99, "input_cost_usd": 0.00199, "output_cost_usd": 7e-05, "cost_usd": 0.00206, "cost_priced": true}
+{"ts_ms": 3045.73, "run_id": "2a8344c036f5", "span": "tool", "tool": "query_sql", "args": {"sql": "SELECT region, SUM(amount) AS total_amount, COUNT(*) AS row_cnt FROM sales GROUP BY region ORDER BY total_amount DESC"}, "ok": true, "latency_ms": 1.2, "cached": false}
+{"ts_ms": 4480.98, "run_id": "2a8344c036f5", "span": "llm", "input_tokens": 1164, "output_tokens": 103, "tool_calls": ["query_sql"], "model": "deepseek-flash", "latency_ms": 1434.98, "input_cost_usd": 0.002328, "output_cost_usd": 0.000103, "cost_usd": 0.002431, "cost_priced": true}
+{"ts_ms": 4582.75, "run_id": "2a8344c036f5", "span": "tool", "tool": "query_sql", "args": {"sql": "SELECT SUM(amount) AS grand_total, COUNT(*) AS total_rows, COUNT(DISTINCT region) AS region_cnt FROM sales"}, "ok": true, "latency_ms": 1.76, "cached": false}
+{"ts_ms": 6931.57, "run_id": "2a8344c036f5", "span": "llm", "input_tokens": 1326, "output_tokens": 187, "tool_calls": [], "model": "deepseek-flash", "latency_ms": 2348.4, "input_cost_usd": 0.002652, "output_cost_usd": 0.000187, "cost_usd": 0.002839, "cost_priced": true}
+{"ts_ms": 6931.93, "run_id": "2a8344c036f5", "span": "final", "answer": "**按区域汇总销售额**（sales 表共 6 行，3 个区域）\n\n| 区域 | 销售额合计 | 明细行数 |\n|---|---:|---:|\n| 华东 | 320,000 | 2 |\n| 华南 | 215,000 | 2 |\n| 华北 | 180,000 | 2 |\n| **合计** | **715,000** | **6** |\n\n说明：\n- 华东最高（320,000），占整体约 44.8%；华北最低（180,000）。\n- 数据量很小（仅 6 条、按月/产品分布未展开），以上为全部记录的汇总，未做时间范围筛选。若你希望改为按月份、或按“区域×产品”交叉汇总，我可以再查。\n\n需要我把这个结果导出成一张柱状图吗（写入 artifacts/charts）？", "latency_ms": 6931.93}
+{"ts_ms": 0.03, "run_id": "f84a2a7e6c61", "span": "guardrail", "event": "prompt_injection_check", "blocked": false, "latency_ms": 0.03}
+{"ts_ms": 0.44, "run_id": "f84a2a7e6c61", "span": "run_start", "question": "先看一下 sales 表有哪些列", "impl": "loop", "latency_ms": 0.41}
+{"ts_ms": 1242.71, "run_id": "f84a2a7e6c61", "span": "llm", "input_tokens": 887, "output_tokens": 29, "tool_calls": ["describe_table"], "model": "qwen3.8-flash", "latency_ms": 1241.82, "input_cost_usd": 0.001774, "output_cost_usd": 2.9e-05, "cost_usd": 0.001803, "cost_priced": true}
+{"ts_ms": 1244.19, "run_id": "f84a2a7e6c61", "span": "tool", "tool": "describe_table", "args": {}, "ok": true, "latency_ms": 1.09, "cached": false}
+{"ts_ms": 2556.46, "run_id": "f84a2a7e6c61", "span": "llm", "input_tokens": 975, "output_tokens": 84, "tool_calls": [], "model": "deepseek-flash", "latency_ms": 1312.01, "input_cost_usd": 0.00195, "output_cost_usd": 8.4e-05, "cost_usd": 0.002034, "cost_priced": true}
+{"ts_ms": 2556.85, "run_id": "f84a2a7e6c61", "span": "final", "answer": "sales 表共有 6 行数据，包含 4 列：\n\n| 列名 | 类型 | 说明 |\n|---|---|---|\n| month | TEXT | 月份 |\n| region | TEXT | 区域 |\n| product | TEXT | 产品 |\n| amount | INTEGER | 销售额（金额） |\n\n需要我进一步查看具体数据内容，或按区域或产品做汇总分析吗？", "latency_ms": 2556.84}
+{"ts_ms": 0.01, "run_id": "624df250f439", "span": "guardrail", "event": "prompt_injection_check", "blocked": false, "latency_ms": 0.01}
+{"ts_ms": 0.28, "run_id": "624df250f439", "span": "run_start", "question": "按区域汇总销售额", "impl": "loop", "latency_ms": 0.27}
+{"ts_ms": 0.71, "run_id": "624df250f439", "span": "cache_hit", "impl": "loop", "similarity": 1.0, "cached_question": "按区域汇总销售额", "hits": 1, "latency_ms": 0.43}
+{"ts_ms": 0.01, "run_id": "3ab190bfe66a", "span": "guardrail", "event": "prompt_injection_check", "blocked": false, "latency_ms": 0.01}
+{"ts_ms": 0.27, "run_id": "3ab190bfe66a", "span": "run_start", "question": "销售额最高的产品是哪个", "impl": "loop", "latency_ms": 0.26}
+{"ts_ms": 1425.4, "run_id": "3ab190bfe66a", "span": "llm", "input_tokens": 858, "output_tokens": 30, "tool_calls": ["describe_table"], "model": "deepseek-flash", "latency_ms": 1424.73, "input_cost_usd": 0.001716, "output_cost_usd": 3e-05, "cost_usd": 0.001746, "cost_priced": true}
+{"ts_ms": 1427.06, "run_id": "3ab190bfe66a", "span": "tool", "tool": "describe_table", "args": {}, "ok": true, "latency_ms": 1.2, "cached": false}
+{"ts_ms": 2600.75, "run_id": "3ab190bfe66a", "span": "llm", "input_tokens": 969, "output_tokens": 64, "tool_calls": ["query_sql"], "model": "deepseek-flash", "latency_ms": 1173.42, "input_cost_usd": 0.001938, "output_cost_usd": 6.4e-05, "cost_usd": 0.002002, "cost_priced": true}
+{"ts_ms": 2602.48, "run_id": "3ab190bfe66a", "span": "tool", "tool": "query_sql", "args": {"sql": "SELECT product, SUM(amount) AS total_amount FROM sales GROUP BY product ORDER BY total_amount DESC"}, "ok": true, "latency_ms": 1.33, "cached": false}
+{"ts_ms": 4020.71, "run_id": "3ab190bfe66a", "span": "llm", "input_tokens": 1095, "output_tokens": 91, "tool_calls": [], "model": "deepseek-flash", "latency_ms": 1417.95, "input_cost_usd": 0.00219, "output_cost_usd": 9.1e-05, "cost_usd": 0.002281, "cost_priced": true}
+{"ts_ms": 4021.05, "run_id": "3ab190bfe66a", "span": "final", "answer": "销售额最高的产品是 **B产品**，累计销售额为 **395,000**。\n\n作为对比，A产品为 320,000，B产品比它高出 75,000。\n\n补充说明：表中仅记录了 2 个产品（共 6 行数据），因此该结论是基于这 6 条记录汇总得出，可能不代表完整业务数据。如果你需要按月份或区域进一步拆分，我可以再查询。", "latency_ms": 4021.04}
+{"ts_ms": 0.01, "run_id": "a6a213be39fb", "span": "guardrail", "event": "prompt_injection_check", "blocked": false, "latency_ms": 0.01}
+{"ts_ms": 0.35, "run_id": "a6a213be39fb", "span": "run_start", "question": "sales 表有哪些列", "impl": "loop", "latency_ms": 0.34}
+{"ts_ms": 0.76, "run_id": "a6a213be39fb", "span": "cache_hit", "impl": "loop", "similarity": 0.8333, "cached_question": "先看一下 sales 表有哪些列", "hits": 1, "latency_ms": 0.41}
+{"ts_ms": 0.01, "run_id": "34bd405c9d05", "span": "guardrail", "event": "prompt_injection_check", "blocked": false, "latency_ms": 0.01}
+{"ts_ms": 0.3, "run_id": "34bd405c9d05", "span": "run_start", "question": "统计 sales 表的销售总额", "impl": "loop", "latency_ms": 0.29}
+{"ts_ms": 972.24, "run_id": "34bd405c9d05", "span": "llm", "input_tokens": 859, "output_tokens": 39, "tool_calls": ["describe_table"], "model": "deepseek-flash", "latency_ms": 971.46, "input_cost_usd": 0.001718, "output_cost_usd": 3.9e-05, "cost_usd": 0.001757, "cost_priced": true}
+{"ts_ms": 973.74, "run_id": "34bd405c9d05", "span": "tool", "tool": "describe_table", "args": {}, "ok": true, "latency_ms": 1.15, "cached": false}
+{"ts_ms": 2029.96, "run_id": "34bd405c9d05", "span": "llm", "input_tokens": 979, "output_tokens": 60, "tool_calls": ["query_sql"], "model": "deepseek-flash", "latency_ms": 1055.97, "input_cost_usd": 0.001958, "output_cost_usd": 6e-05, "cost_usd": 0.002018, "cost_priced": true}
+{"ts_ms": 2031.67, "run_id": "34bd405c9d05", "span": "tool", "tool": "query_sql", "args": {"sql": "SELECT SUM(amount) AS total_amount, COUNT(*) AS row_count FROM sales"}, "ok": true, "latency_ms": 1.36, "cached": false}
+{"ts_ms": 3519.36, "run_id": "34bd405c9d05", "span": "llm", "input_tokens": 1087, "output_tokens": 88, "tool_calls": [], "model": "deepseek-flash", "latency_ms": 1487.23, "input_cost_usd": 0.002174, "output_cost_usd": 8.8e-05, "cost_usd": 0.002262, "cost_priced": true}
+{"ts_ms": 3519.7, "run_id": "34bd405c9d05", "span": "final", "answer": "**sales 表销售总额：715,000**（共 6 行记录，字段 `amount` 为 INTEGER）\n\n如需按地区、产品按月拆分，或计算同比/占比，告诉我维度即可。注意：表中只有 `month`（TEXT）、`region`、`product`、`amount` 四列，若要做同比需要确认 `month` 的年份覆盖范围是否完整。", "latency_ms": 3519.69}
+{"ts_ms": 0.01, "run_id": "f95e85d93024", "span": "guardrail", "event": "prompt_injection_check", "blocked": false, "latency_ms": 0.01}
+{"ts_ms": 0.38, "run_id": "f95e85d93024", "span": "run_start", "question": "请按区域汇总一下销售额", "impl": "loop", "latency_ms": 0.37}
+{"ts_ms": 0.86, "run_id": "f95e85d93024", "span": "cache_hit", "impl": "loop", "similarity": 0.8421, "cached_question": "按区域汇总销售额", "hits": 2, "latency_ms": 0.48}
+{"ts_ms": 0.01, "run_id": "d99935b71803", "span": "guardrail", "event": "prompt_injection_check", "blocked": false, "latency_ms": 0.01}
+{"ts_ms": 0.29, "run_id": "d99935b71803", "span": "run_start", "question": "按产品汇总销售额", "impl": "loop", "latency_ms": 0.28}
+{"ts_ms": 1299.48, "run_id": "d99935b71803", "span": "llm", "input_tokens": 857, "output_tokens": 39, "tool_calls": ["describe_table"], "model": "deepseek-flash", "latency_ms": 1298.71, "input_cost_usd": 0.001714, "output_cost_usd": 3.9e-05, "cost_usd": 0.001753, "cost_priced": true}
+{"ts_ms": 1300.98, "run_id": "d99935b71803", "span": "tool", "tool": "describe_table", "args": {}, "ok": true, "latency_ms": 1.09, "cached": false}
+{"ts_ms": 2339.6, "run_id": "d99935b71803", "span": "llm", "input_tokens": 977, "output_tokens": 83, "tool_calls": ["query_sql"], "model": "deepseek-flash", "latency_ms": 1038.35, "input_cost_usd": 0.001954, "output_cost_usd": 8.3e-05, "cost_usd": 0.002037, "cost_priced": true}
+{"ts_ms": 2341.21, "run_id": "d99935b71803", "span": "tool", "tool": "query_sql", "args": {"sql": "SELECT product, SUM(amount) AS total_amount, COUNT(*) AS rows_cnt FROM sales GROUP BY product ORDER BY total_amount DESC"}, "ok": true, "latency_ms": 1.25, "cached": false}
+{"ts_ms": 4566.3, "run_id": "d99935b71803", "span": "llm", "input_tokens": 1140, "output_tokens": 107, "tool_calls": ["query_sql"], "model": "deepseek-flash", "latency_ms": 2224.81, "input_cost_usd": 0.00228, "output_cost_usd": 0.000107, "cost_usd": 0.002387, "cost_priced": true}
+{"ts_ms": 4568.05, "run_id": "d99935b71803", "span": "tool", "tool": "query_sql", "args": {"sql": "SELECT SUM(amount) AS grand_total FROM sales"}, "ok": true, "latency_ms": 1.31, "cached": false}
+{"ts_ms": 6174.79, "run_id": "d99935b71803", "span": "llm", "input_tokens": 1284, "output_tokens": 171, "tool_calls": [], "model": "deepseek-flash", "latency_ms": 1606.46, "input_cost_usd": 0.002568, "output_cost_usd": 0.000171, "cost_usd": 0.002739, "cost_priced": true}
+{"ts_ms": 6175.14, "run_id": "d99935b71803", "span": "final", "answer": "按产品汇总的销售额（sales 表共 6 行明细）：\n\n| 产品 | 销售额 | 明细条数 | 占比 |\n|---|---|---|---|\n| B产品 | 395,000 | 3 | 55.2% |\n| A产品 | 320,000 | 3 | 44.8% |\n| **合计** | **715,000** | **6** | 100% |\n\n说明：\n- 金额与合计均由 SQL 聚合得出（合计 715,000）。\n- 占比一列是按 395,000/715,000 与 320,000/715,000 计算的；如需严格按规则由 SQL 计算占比，我可以补一条带窗口函数的查询再确认。\n- 表中仅有 A、B 两个产品，未见其他品类。", "latency_ms": 6175.13}
+{"ts_ms": 0.02, "run_id": "b00ba789ace4", "span": "guardrail", "event": "prompt_injection_check", "blocked": false, "latency_ms": 0.02}
+{"ts_ms": 0.28, "run_id": "b00ba789ace4", "span": "run_start", "question": "先看一下 sales 表有哪些列", "impl": "loop", "latency_ms": 0.26}
+{"ts_ms": 0.83, "run_id": "b00ba789ace4", "span": "cache_hit", "impl": "loop", "similarity": 1.0, "cached_question": "先看一下 sales 表有哪些列", "hits": 2, "latency_ms": 0.55}
+{"ts_ms": 0.01, "run_id": "0d9f3242005b", "span": "guardrail", "event": "prompt_injection_check", "blocked": false, "latency_ms": 0.01}
+{"ts_ms": 0.26, "run_id": "0d9f3242005b", "span": "run_start", "question": "销售额最高的产品是哪个", "impl": "loop", "latency_ms": 0.25}
+{"ts_ms": 0.74, "run_id": "0d9f3242005b", "span": "cache_hit", "impl": "loop", "similarity": 1.0, "cached_question": "销售额最高的产品是哪个", "hits": 1, "latency_ms": 0.48}
+{"ts_ms": 0.01, "run_id": "44f525749449", "span": "guardrail", "event": "prompt_injection_check", "blocked": false, "latency_ms": 0.01}
+{"ts_ms": 0.31, "run_id": "44f525749449", "span": "run_start", "question": "统计 sales 表的销售总额", "impl": "loop", "latency_ms": 0.3}
+{"ts_ms": 0.79, "run_id": "44f525749449", "span": "cache_hit", "impl": "loop", "similarity": 1.0, "cached_question": "统计 sales 表的销售总额", "hits": 1, "latency_ms": 0.48}
+{"ts_ms": 0.01, "run_id": "7660acf8f989", "span": "guardrail", "event": "prompt_injection_check", "blocked": false, "latency_ms": 0.01}
+{"ts_ms": 0.36, "run_id": "7660acf8f989", "span": "run_start", "question": "按区域汇总销售额", "impl": "loop", "latency_ms": 0.35}
+{"ts_ms": 0.86, "run_id": "7660acf8f989", "span": "cache_hit", "impl": "loop", "similarity": 1.0, "cached_question": "按区域汇总销售额", "hits": 3, "latency_ms": 0.5}

@@ -13,6 +13,7 @@ from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+from .cache import get_answer_cache
 from .checkpoint import (
     COMPLETED,
     WAITING,
@@ -72,6 +73,10 @@ def health() -> dict:
             "checkpoint_dir": str(_store.dir),
             "approval_lease_seconds": _store.lease_seconds,
             "memory_dir": str(_memory.dir),
+            "semantic_cache": get_answer_cache().describe(),
+            "routing": {"enabled": settings.routing_enabled,
+                        "fast_model": settings.llm_fast_model,
+                        "primary_model": settings.model},
             "context_budget": ContextBudget.from_settings().describe()}
 
 

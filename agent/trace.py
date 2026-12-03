@@ -161,7 +161,7 @@ class LangfuseBackend:
             in_tokens = int(record.get("input_tokens", 0) or 0)
             out_tokens = int(record.get("output_tokens", 0) or 0)
             kwargs.update(
-                model=settings.model,
+                model=record.get("model") or settings.model,
                 usage={
                     "input": in_tokens,
                     "output": out_tokens,

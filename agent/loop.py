@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from . import hitl
+from .cache import SemanticAnswerCache, cache_for, cached_result
 from .checkpoint import CheckpointStore
 from .config import settings
 from .guardrails import Budget, GuardrailViolation, detect_prompt_injection
@@ -34,7 +35,7 @@ SYSTEM_PROMPT = """你是数据分析助手，只能基于 sales 表回答问题
 
 
 def _assistant_message(resp) -> dict[str, Any]:
-    return {
+    message: dict[str, Any] = {
         "role": "assistant",
         "content": resp.content,
         "tool_calls": [
@@ -49,6 +50,9 @@ def _assistant_message(resp) -> dict[str, Any]:
             for c in resp.tool_calls
         ],
     }
+    if getattr(resp, "reasoning_content", ""):
+        message["reasoning_content"] = resp.reasoning_content
+    return message
 
 
 @dataclass
@@ -94,7 +98,8 @@ def _messages_for_llm(ctx: _LoopContext) -> list[dict[str, Any]]:
 def run_agent(question: str, llm, executor, trace: Trace | None = None,
               budget: Budget | None = None, *,
               store: CheckpointStore | None = None,
-              memory: MemoryContext | None = None) -> dict[str, Any]:
+              memory: MemoryContext | None = None,
+              answer_cache: SemanticAnswerCache | None = None) -> dict[str, Any]:
     trace = trace or Trace()
     budget = budget or Budget(settings.max_steps, settings.token_budget)
     messages: list[dict[str, Any]] = [
@@ -111,14 +116,21 @@ def run_agent(question: str, llm, executor, trace: Trace | None = None,
     trace.span("guardrail", event="prompt_injection_check", blocked=False)
 
     trace.span("run_start", question=question, impl="loop")
+    cache = cache_for(answer_cache, memory)
+    if cache is not None:
+        hit = cache.lookup(messages)
+        if hit is not None:
+            return cached_result(hit, trace)
+
     ctx = _LoopContext(run_id=trace.run_id, question=question, messages=messages,
                        tool_events=[], budget=budget, trace=trace, store=store,
                        memory=memory)
-    return _drive(ctx, llm, executor)
+    return _drive(ctx, llm, executor, answer_cache=cache)
 
 
 def _drive(ctx: _LoopContext, llm, executor, *,
-           pending_calls: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+           pending_calls: list[dict[str, Any]] | None = None,
+           answer_cache: SemanticAnswerCache | None = None) -> dict[str, Any]:
     """循环主体。`pending_calls` 非空时表示从断点接上同一轮的剩余调用。"""
     calls = pending_calls
     for _ in range(settings.max_steps + 1):
@@ -143,11 +155,14 @@ def _drive(ctx: _LoopContext, llm, executor, *,
             ctx.trace.span("llm", input_tokens=resp.input_tokens,
                            output_tokens=resp.output_tokens,
                            tool_calls=[c["name"] for c in resp.tool_calls],
+                           model=getattr(resp, "model", ""),
                            latency_ms=llm_latency_ms)
 
             if not resp.tool_calls:
                 ctx.trace.span("final", answer=resp.content,
                                latency_ms=ctx.trace.elapsed_ms())
+                if answer_cache is not None:
+                    answer_cache.store(ctx.messages, resp.content)
                 return {"answer": resp.content, **ctx.base()}
 
             ctx.messages.append(_assistant_message(resp))

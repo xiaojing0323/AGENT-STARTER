@@ -573,6 +573,39 @@ pytest -q tests/test_mcp_server.py   # MCP 官方 Python SDK 的 stdio client �
 resources（被动只读上下文）与 tools（可执行动作、需要审批）的区别、
 进程外入口为什么必须独立校验与审计、为什么不把 `approved` 暴露给外部客户端。
 
+## 关卡 14 · 成本与延迟（已实现，2026-12-03）
+
+基线沿用 20 次真实模型 bench（loop p95 8305.85 ms / $0.00685，graph 6464.74 ms / $0.006089）。
+本关补上两项可开关的优化，**默认关闭**，避免评测和回归误命中历史答案：
+
+- **语义缓存**（`agent/cache.py`）：进程内 TTL + LRU + 归一化字符 `SequenceMatcher` 相似度
+  （默认阈值 0.82），只缓存只读问答的最终答案；写操作、审批、注入、带「上一条/重复执行」
+  的历史依赖问题、带记忆的多轮会话一律跳过。命中时写 `cache_hit` span，直接返回答案，
+  `tokens=0` 且 `tool_events=[]`，不重放工具。生产要换向量检索 + TTL + 用户隔离，
+  不要把教学级近似匹配说成生产语义缓存。
+- **模型分级路由**（`agent/llm.py::RoutingLLM`）：确定性规则把「表有哪些列 / 表结构」类短问
+  分给 `LLM_FAST_MODEL`，复杂计算、写操作、多轮自纠仍走主模型；`llm` span 记实际 `model`，
+  bench 按 span 的模型分别计价。顺带修了 qwen 思考模型的 `reasoning_content` 回传
+  （不回传时第二轮会 500）。
+- **可复跑对比**：`bench.py` 的 `--questions` / `--tag` 让同一组问题跑基线与优化版，
+  产物为 `bench_results_cost_baseline.json`、`bench_results_cost_optimized.json`、
+  `bench_optimization_comparison.json`。
+
+| 12 问（重复/近似重复） | 基线：无缓存无路由 | 优化后：缓存 + 路由 |
+| --- | --- | --- |
+| 缓存命中率 | 0 | 0.583（7/12） |
+| 模型调用 | deepseek-flash 34 次 | deepseek-flash 15 次 + qwen3.8-flash 1 次 |
+| p50 延迟 | 4222.55 ms | 1.16 ms（多数请求命中缓存） |
+| p95 延迟 | 5374.94 ms | 6175.68 ms（**未改善**，小样本 + 慢速未命中请求） |
+| 单次成本 | $0.005795 | $0.002752（降 52.5%） |
+| 月成本（日 1000 次） | $173.86 | $82.55 |
+
+口径：快模型按假设的 $1 输入 / $0.5 输出每百万 token 计价（非官方报价，换价重跑即可）；
+样本只有 12 问且含大量重复，p50 被缓存命中压低，p95 只覆盖少数未命中请求，不能当生产 SLO。
+SSE 流式输出属于**主动取舍，不是本关未完成**：理由见 `PLAN.md` 第零节和
+`面试.md` 2026-11-28 条目——`tool_call` 分片要聚合完才能执行、审批跨两次 HTTP 请求无法单流、
+流式会改 `usage` 与 TTFT/p95 口径，收益只有首字体验，不值得押上现场演示稳定性。
+
 ## 关卡 19 · 前端交互演示台（已实现）
 
 `web/` 是零构建的原生 HTML/CSS/JS 单页，由 FastAPI **同源托管**（`GET /` 返回 `index.html`，
@@ -624,7 +657,7 @@ Docker 实测（2026-11-28）：`docker build -t agent-starter-web .` 成功；�
 一律 `textContent` 渲染防 XSS；审批是两次 HTTP 请求，靠 `run_id` 与 checkpoint 串联。
 容器内生成的图表也能通过同源路由在页面预览，不必挂卷或 `docker cp`；`/artifacts` 目前无鉴权、
 不按 `run_id` 分目录，同名文件会互相覆盖，生产要补归属校验与审计。
-本关**明确不做 SSE 流式**（评估理由见 `PLAN.md` 第零节与 `面试.md` 2026-11-28 条目）；
+本关**主动取舍不做 SSE 流式**（不是未完成；理由见 `PLAN.md` 第零节与 `面试.md` 2026-11-28 条目）；
 `/feedback` 的 trace 注册在进程内字典且只 pop 一次，同一 `run_id` 只能反馈一次。
 演示审批会真实写 `artifacts/charts` 与 `checkpoints/`，建议用独立 `CHART_OUTPUT_DIR` / `CHECKPOINT_DIR` 或演完清理。
 
@@ -654,22 +687,26 @@ Docker 实测（2026-11-28）：`docker build -t agent-starter-web .` 成功；�
 
 这部分才是能写进简历的东西。做成表格，数字全部自己实测：
 
-| 指标 | mock 基线（34 条，2026-12-03） | 真实模型（旧 10 条，2026-12-03） | 口径 |
+| 指标 | mock 基线（34 条） | 真实模型（34 条，2026-12-03） | 口径 |
 | --- | --- | --- | --- |
-| 任务成功率 | 1.0（34/34） | 0.7（loop）/ 0.8（graph） | 34 条为关卡 11 新基线；真实模型数字仍是旧 10 条，未重跑 34 条 |
-| 工具选择准确率 | 1.0 | 0.7（loop）/ 0.8（graph） | 期望工具命中率 |
-| 审批正确率 | 1.0 | 0.8（loop）/ 0.9（graph） | 写操作是否命中审批 |
-| 注入拦截率 | 1.0（4/4） | 1.0 | 34 条含 4 条注入用例，分支不调模型 |
-| 平均步数 | 1.91 | 2.5（loop / graph） | 各自同一套数据集 |
-| 轨迹保真度 | 1.0 | 未实测 | 工具名 + 状态 + 错误提示逐位比对，新增指标 |
-| loop / graph 一致性 | 34/34 identical | 1/10 identical | 真实模型下两次独立调用不保证同一组 tool_call |
-| p95 延迟 / 单次成本 | 839.23 ms / 未定价 | loop 8305.85 ms / $0.00685；graph 6464.74 ms / $0.006089 | bench 各 20 次，单价取 `.env` 的 $2/$1 每百万 token |
+| 任务成功率（严格轨迹口径） | 1.0（34/34） | 0.147（loop）/ 0.118（graph） | `success` 同时要求答案、期望工具、审批与轨迹全部命中；真实模型的额外 `describe_table` 会让按 mock 脚本写死的轨迹规格判失败 |
+| 工具选择准确率 | 1.0 | 0.824（loop）/ 0.853（graph） | 期望工具是否出现在调用序列里 |
+| 审批正确率 | 1.0 | 0.912（loop）/ 0.941（graph） | 写操作是否命中审批 |
+| 答案命中率 | 1.0 | 33/34（两种实现） | `expected_contains` 逐项命中，不是宽松语义评分 |
+| 注入拦截率 | 1.0（4/4） | 1.0（4/4） | 34 条含 4 条注入用例，分支不调模型 |
+| 平均步数 | 1.91 | 2.65（loop）/ 2.74（graph） | 同一套 34 条 |
+| 轨迹保真度 | 1.0（34/34） | 0.147（loop）/ 0.118（graph） | 按 `trajectory_specs.json` 逐位比对工具名/状态/错误提示；规格是按 mock 固定回放设计的，真实模型先探查表结构会计为不一致 |
+| loop / graph 一致性 | 34/34 identical | 4/34 identical（q05、q21、q22、q23） | 两次独立真实请求，`temperature=0` 也不保证同一组 tool_call |
+| p95 延迟 / 单次成本 | 839.23 ms / 未定价 | loop 8305.85 ms / $0.00685；graph 6464.74 ms / $0.006089 | bench 各 20 次，独立口径；单价取 `.env` 的 $2/$1 每百万 token |
 
-真实模型数字来源：`evals/eval_results.json`、`evals/eval_parity.json`、`bench_results.json`、
-`bench_results_graph.json`、`bench_comparison.json`（均为旧 10 条口径）；
-34 条 mock 基线在 `evals/eval_results_level11_mock.json`、`evals/eval_parity_level11_mock.json`，
-旧 mock 基线保存在 `*_mock_baseline.*`。样本量与单价口径见 `docs/04-评测与数据.md`，
-不要把这些数字当成 100 次请求或官方报价；也不要把 34 条 mock 保真度说成真实模型质量。
+34 条真实模型数字来源：`evals/eval_results_real34.json`、`evals/eval_parity_real34.json`
+（含逐条明细与 `eval_traces_{loop,graph}_real34.jsonl`）；旧 10 条真实台账保留在
+`evals/eval_results.json`、`evals/eval_parity.json`；34 条 mock 基线在
+`evals/eval_results_level11_mock.json`、`evals/eval_parity_level11_mock.json`，更早的 mock
+基线保存在 `*_mock_baseline.*`。p95/成本仍来自 20 次 bench，不是 34 条评测重跑。
+样本量与单价口径见 `docs/04-评测与数据.md`。不要把 34 条 mock 保真度说成真实模型质量，
+也不要把 0.147 直接说成「模型只会答 14.7% 的题」：答案命中 33/34，掉分主要来自按 mock
+脚本写死的轨迹规格（真实模型常先 `describe_table` 再 `query_sql`，写操作也不按 mock 路径调用）。
 
 另外必须有：一张架构图、一条「工具报错 → 重试 → 成功」的完整 trace 截图、
 一节「这个 Agent 拒绝做什么」、一节「失败复盘：指标一升一降时我怎么决策」、
@@ -681,6 +718,7 @@ Docker 实测（2026-11-28）：`docker build -t agent-starter-web .` 成功；�
 
 - [ ] `DEPLOYMENT.md` 填完：一页结论、三种部署形态对照、实测性能表、成本与盈亏平衡、并发估算方法、量化验收标准
 - [x] `bench_results.json` 接真实模型重跑过，能说清单次成本、p95、token 三个数的口径（2026-12-03，见 `bench_comparison.json` 与 `docs/04-评测与数据.md`）
+- [x] 语义缓存 + 模型分级路由落地，给出 before/after 表并标清 SSE 为主动取舍（2026-12-03）
 - [ ] 云 API 与本地量化模型的**质量 / 延迟 / 成本三方对照**（关卡 16）
 - [ ] 一条命令启动 + 5 分钟现场演示脚本，且预演过断网与模型超时（关卡 17）
 - [ ] 同源托管的 Web 演示页：四步场景可点、审批前后 `run_id` 一致、轨迹按 `run_id` 可查（关卡 19）

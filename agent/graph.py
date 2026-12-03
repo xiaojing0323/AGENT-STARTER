@@ -17,6 +17,7 @@ from typing import Annotated, Any, TypedDict
 from langgraph.graph import END, START, StateGraph
 
 from . import hitl
+from .cache import SemanticAnswerCache, cache_for, cached_result
 from .checkpoint import CheckpointStore
 from .config import settings
 from .guardrails import GuardrailViolation, detect_prompt_injection
@@ -74,9 +75,12 @@ def build_graph(llm, executor, trace: Trace, *, store: CheckpointStore | None = 
             }
         else:
             msg = {"role": "assistant", "content": resp.content}
+        if getattr(resp, "reasoning_content", ""):
+            msg["reasoning_content"] = resp.reasoning_content
         trace.span("llm", impl="graph", input_tokens=resp.input_tokens,
                    output_tokens=resp.output_tokens,
                    tool_calls=[c["name"] for c in resp.tool_calls],
+                   model=getattr(resp, "model", ""),
                    latency_ms=llm_latency_ms)
         return {
             "messages": [msg],
@@ -141,7 +145,8 @@ def build_graph(llm, executor, trace: Trace, *, store: CheckpointStore | None = 
 
 def run_agent_graph(question: str, llm, executor, trace: Trace | None = None, *,
                     store: CheckpointStore | None = None,
-                    memory: MemoryContext | None = None):
+                    memory: MemoryContext | None = None,
+                    answer_cache: SemanticAnswerCache | None = None):
     trace = trace or Trace()
     # 护栏必须与手写 loop 一致：切换实现不能悄悄少一层防护。
     if detect_prompt_injection(question):
@@ -151,6 +156,15 @@ def run_agent_graph(question: str, llm, executor, trace: Trace | None = None, *,
                 "tokens": 0, **trace.summary()}
     trace.span("guardrail", event="prompt_injection_check", blocked=False)
     trace.span("run_start", question=question, impl="graph")
+    cache = cache_for(answer_cache, memory)
+    if cache is not None:
+        hit = cache.lookup([
+            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "user", "content": question},
+        ])
+        if hit is not None:
+            return cached_result(hit, trace, impl="graph")
+
     graph = build_graph(llm, executor, trace, store=store, memory=memory)
     initial: State = {
         "messages": [
@@ -178,6 +192,11 @@ def run_agent_graph(question: str, llm, executor, trace: Trace | None = None, *,
     # TODO(关卡 10): 增加 plan 节点，实现 Plan-and-Execute，
     # 并在同一 golden set 上与 ReAct 做任务成功率 / 平均步数对比。
     answer = final["messages"][-1].get("content", "")
+    if cache is not None:
+        cache.store([
+            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "user", "content": question},
+        ], answer)
     trace.span("final", answer=answer, latency_ms=trace.elapsed_ms())
     # 关卡 8：与 loop 保持同一响应契约；断点恢复路径的 counters 也用 tool_events 汇总。
     counters = {

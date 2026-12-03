@@ -1,0 +1,37 @@
+{
+  "question_file": "evals/cost_questions.jsonl",
+  "requests": 12,
+  "baseline": {
+    "file": "bench_results_cost_baseline.json",
+    "cache": 0.0,
+    "routing": false,
+    "p50_ms": 4222.55,
+    "p95_ms": 5374.94,
+    "cost_per_request": 0.005795,
+    "monthly_cost": 173.86
+  },
+  "optimized": {
+    "file": "bench_results_cost_optimized.json",
+    "cache": 0.583,
+    "routing": true,
+    "fast_model": "qwen3.8-flash",
+    "model_calls": {
+      "deepseek-flash": 15,
+      "qwen3.8-flash": 1
+    },
+    "p50_ms": 1.16,
+    "p95_ms": 6175.68,
+    "cost_per_request": 0.002752,
+    "monthly_cost": 82.55
+  },
+  "delta": {
+    "cost_reduction_pct": 52.5,
+    "p50_change_pct": -99.97,
+    "p95_change_pct": 14.9
+  },
+  "caveats": [
+    "快模型单价按假设 1 美元输入 / 0.5 美元输出每百万 token，非官方报价，换价重跑即可",
+    "样本仅 12 问且含重复，p50 被缓存命中拉低，p95 只覆盖少数非命中请求，不能当生产 SLO",
+    "缓存命中直接返回答案，不重放工具；写操作/审批/注入/多轮记忆场景主动跳过"
+  ]
+}

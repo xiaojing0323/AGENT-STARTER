@@ -19,6 +19,10 @@ class LLMResponse:
     tool_calls: list[dict[str, Any]] = field(default_factory=list)
     input_tokens: int = 0
     output_tokens: int = 0
+    # 关卡 14：记录实际命中的模型，便于 trace / bench 按模型算账。
+    model: str = ""
+    # 部分推理模型（qwen3.8-flash 等）要求下一轮把 reasoning_content 原样回传。
+    reasoning_content: str = ""
 
 
 class LLM(Protocol):
@@ -204,15 +208,16 @@ class MockLLM:
 class ApiLLM:
     """接 DeepSeek / Qwen / GLM 等任意 OpenAI 兼容端点。"""
 
-    def __init__(self) -> None:
+    def __init__(self, model: str | None = None) -> None:
         if not settings.api_key:
             raise RuntimeError("LLM_MODE=api 需要先设置 LLM_API_KEY")
         from openai import OpenAI
+        self._model = model or settings.model
         self._client = OpenAI(api_key=settings.api_key, base_url=settings.base_url)
 
     def complete(self, messages: list[dict[str, Any]]) -> LLMResponse:
         resp = self._client.chat.completions.create(
-            model=settings.model,
+            model=self._model,
             messages=messages,
             tools=[{"type": "function", "function": s} for s in TOOL_SCHEMAS],
             tool_choice="auto",
@@ -233,8 +238,59 @@ class ApiLLM:
             tool_calls=calls,
             input_tokens=usage.prompt_tokens if usage else 0,
             output_tokens=usage.completion_tokens if usage else 0,
+            model=self._model,
+            reasoning_content=getattr(msg, "reasoning_content", None) or "",
         )
 
 
+_SIMPLE_MARKERS = ("有哪些列", "表有哪些", "表结构", "看一下 sales 表", "schema", "ping", "你好")
+_COMPLEX_MARKERS = (
+    "汇总", "排名", "排序", "占比", "百分比", "同比", "计算", "统计",
+    "图表", "保存", "写入", "删除", "更新", "金额", "销售总额",
+)
+
+
+def select_model(messages: list[dict[str, Any]], fast_model: str | None = None) -> str:
+    """确定性分级路由：只读表结构类短问走快模型，其余走主模型。
+
+    不引入分类器调用（那会先花一次模型钱）；规则命中不了就保守走主模型。
+    多轮（messages 里已有 tool 结果）一律走主模型，避免缓存/路由改写自纠链路。
+    """
+    fast = fast_model or settings.llm_fast_model
+    if not fast or fast == settings.model:
+        return settings.model
+    if any(m.get("role") == "tool" for m in messages):
+        return settings.model
+    question = next((str(m.get("content") or "") for m in reversed(messages)
+                     if m.get("role") == "user"), "")
+    if len(question) > 40 or any(k in question for k in _COMPLEX_MARKERS):
+        return settings.model
+    return fast if any(k in question.lower() for k in _SIMPLE_MARKERS) else settings.model
+
+
+class RoutingLLM:
+    """关卡 14：把简单请求分给快模型，复杂/多轮请求仍走主模型。"""
+
+    def __init__(self, primary: LLM | None = None, fast: LLM | None = None,
+                 fast_model: str | None = None) -> None:
+        self.fast_model = fast_model or settings.llm_fast_model
+        self.primary = primary or ApiLLM()
+        self.fast = fast if fast is not None else (
+            ApiLLM(model=self.fast_model)
+            if self.fast_model and self.fast_model != settings.model else None)
+
+    def complete(self, messages: list[dict[str, Any]]) -> LLMResponse:
+        model = select_model(messages, self.fast_model)
+        provider = self.fast if model == self.fast_model and self.fast is not None else self.primary
+        resp = provider.complete(messages)
+        if not resp.model:
+            resp.model = model
+        return resp
+
+
 def get_llm() -> LLM:
-    return ApiLLM() if settings.llm_mode == "api" else MockLLM()
+    if settings.llm_mode != "api":
+        return MockLLM()
+    if settings.routing_enabled and settings.llm_fast_model:
+        return RoutingLLM()
+    return ApiLLM()

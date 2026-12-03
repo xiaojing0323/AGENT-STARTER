@@ -17,9 +17,22 @@ class Settings:
     model: str = os.getenv("LLM_MODEL", "deepseek-chat")
     base_url: str = os.getenv("LLM_BASE_URL", "https://api.deepseek.com")
     api_key: str = os.getenv("LLM_API_KEY", "")
+    # 关卡 14：简单请求走小模型；关闭时全部走 model。
+    routing_enabled: bool = os.getenv("LLM_ROUTING_ENABLED", "false").strip().lower() in {"1", "true", "yes"}
+    llm_fast_model: str = os.getenv("LLM_FAST_MODEL", "").strip()
+    llm_fast_input_price_per_million: float = float(
+        os.getenv("LLM_FAST_INPUT_PRICE_PER_MILLION", "0"))
+    llm_fast_output_price_per_million: float = float(
+        os.getenv("LLM_FAST_OUTPUT_PRICE_PER_MILLION", "0"))
     agent_impl: str = os.getenv("AGENT_IMPL", "loop")
     max_steps: int = int(os.getenv("MAX_STEPS", "8"))
     token_budget: int = int(os.getenv("TOKEN_BUDGET", "12000"))
+    # 关卡 14：进程内语义答案缓存；默认关闭，评测/回归必须显式关掉避免命中历史答案。
+    semantic_cache_enabled: bool = os.getenv(
+        "SEMANTIC_CACHE_ENABLED", "false").strip().lower() in {"1", "true", "yes"}
+    semantic_cache_ttl_seconds: float = float(os.getenv("SEMANTIC_CACHE_TTL_SECONDS", "600"))
+    semantic_cache_similarity: float = float(os.getenv("SEMANTIC_CACHE_SIMILARITY", "0.82"))
+    semantic_cache_max_entries: int = int(os.getenv("SEMANTIC_CACHE_MAX_ENTRIES", "256"))
     tool_timeout_s: float = float(os.getenv("TOOL_TIMEOUT_S", "5"))
     require_approval_for_writes: bool = True
     # 关卡 6 沙箱：图表只允许写进这个目录；代码执行默认关闭，需显式开启。
