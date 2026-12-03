@@ -1,0 +1,6 @@
+{"ts_ms": 0.36, "run_id": "707962e0e77f", "span": "guardrail", "event": "prompt_injection_check", "blocked": false, "latency_ms": 0.36}
+{"ts_ms": 1.36, "run_id": "707962e0e77f", "span": "run_start", "question": "把区域汇总结果保存成图表文件", "impl": "loop", "latency_ms": 1.0}
+{"ts_ms": 1.7, "run_id": "707962e0e77f", "span": "llm", "input_tokens": 320, "output_tokens": 48, "tool_calls": ["save_chart"], "latency_ms": 0.01, "input_cost_usd": 0.00064, "output_cost_usd": 4.8e-05, "cost_usd": 0.000688, "cost_priced": true}
+{"ts_ms": 3.27, "run_id": "707962e0e77f", "span": "approval_required", "tool": "save_chart", "args": {"path": "charts/region.svg", "spec": {"title": "区域销售额", "labels": ["华东", "华南", "华北"], "values": [320000, 215000, 180000]}}, "latency_ms": 1.57}
+{"ts_ms": 3.8, "run_id": "707962e0e77f", "span": "llm", "input_tokens": 380, "output_tokens": 56, "tool_calls": [], "latency_ms": 0.01, "input_cost_usd": 0.00076, "output_cost_usd": 5.6e-05, "cost_usd": 0.000816, "cost_priced": true}
+{"ts_ms": 4.01, "run_id": "707962e0e77f", "span": "final", "answer": "图表写入请求已提交，等待人工审批；审批通过前不会落盘。", "latency_ms": 4.01}

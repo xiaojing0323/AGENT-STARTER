@@ -1,0 +1,19 @@
+{
+  "impl": "graph",
+  "llm_mode": "mock",
+  "requests": 10,
+  "blocked": 1,
+  "errors": 0,
+  "latency_p50_ms": 7.33,
+  "latency_p95_ms": 839.23,
+  "tool_p95_ms": 0.92,
+  "avg_input_tokens": 687.0,
+  "avg_output_tokens": 101.0,
+  "avg_total_tokens": 788.0,
+  "price_per_million_input": 0.0,
+  "price_per_million_output": 0.0,
+  "daily_requests": 1000,
+  "cost_per_request": null,
+  "monthly_cost_estimate": null,
+  "note": "未传单价，成本字段为空；请按厂商当前官方价格重跑"
+}

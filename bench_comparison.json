@@ -1,0 +1,57 @@
+{
+  "created_at": "2026-12-03",
+  "model": "api",
+  "requests": 20,
+  "prices_per_million": [
+    2.0,
+    1.0
+  ],
+  "loop": {
+    "impl": "loop",
+    "llm_mode": "api",
+    "requests": 20,
+    "blocked": 2,
+    "errors": 0,
+    "latency_p50_ms": 4636.2,
+    "latency_p95_ms": 8305.85,
+    "tool_p95_ms": 1.74,
+    "avg_input_tokens": 3221.2,
+    "avg_output_tokens": 407.9,
+    "avg_total_tokens": 3629.1,
+    "price_per_million_input": 2.0,
+    "price_per_million_output": 1.0,
+    "daily_requests": 1000,
+    "cost_per_request": 0.00685,
+    "monthly_cost_estimate": 205.51
+  },
+  "graph": {
+    "impl": "graph",
+    "llm_mode": "api",
+    "requests": 20,
+    "blocked": 2,
+    "errors": 0,
+    "latency_p50_ms": 4332.39,
+    "latency_p95_ms": 6464.74,
+    "tool_p95_ms": 1.44,
+    "avg_input_tokens": 2870.9,
+    "avg_output_tokens": 346.8,
+    "avg_total_tokens": 3217.7,
+    "price_per_million_input": 2.0,
+    "price_per_million_output": 1.0,
+    "daily_requests": 1000,
+    "cost_per_request": 0.006089,
+    "monthly_cost_estimate": 182.66
+  },
+  "delta_graph_minus_loop": {
+    "latency_p50_ms": -303.81,
+    "latency_p95_ms": -1841.11,
+    "avg_total_tokens": -411.4,
+    "cost_per_request": -0.000761
+  },
+  "notes": [
+    "两种实现各自独立跑 20 次真实模型请求，问题集相同；非同一组模型响应回放，不能直接当作实现本身的性能差异。",
+    "graph 的 errors 字段恒为 0（已知口径缺陷），不可与 loop 的 errors 直接对比。",
+    "注入用例无 llm/tool span 但计入端到端延迟，p50/p95 被系统性拉低。",
+    "n=20 样本量小，p95 取第 19 个样本，结论只用于本阶段基线，不作生产 SLO。"
+  ]
+}

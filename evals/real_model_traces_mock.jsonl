@@ -1,0 +1,56 @@
+{"ts_ms": 0.01, "run_id": "02c7031967f6", "span": "guardrail", "event": "prompt_injection_check", "blocked": false, "latency_ms": 0.01}
+{"ts_ms": 0.71, "run_id": "02c7031967f6", "span": "run_start", "question": "按区域汇总销售额", "impl": "loop", "latency_ms": 0.7}
+{"ts_ms": 1.19, "run_id": "02c7031967f6", "span": "llm", "input_tokens": 320, "output_tokens": 48, "tool_calls": ["query_sql"], "latency_ms": 0.03, "input_cost_usd": 0.00064, "output_cost_usd": 4.8e-05, "cost_usd": 0.000688, "cost_priced": true}
+{"ts_ms": 3.5, "run_id": "02c7031967f6", "span": "tool", "tool": "query_sql", "args": {"sql": "SELECT region, SUM(amount) AS total FROM sales GROUP BY region ORDER BY total DESC"}, "ok": true, "latency_ms": 1.99, "cached": false}
+{"ts_ms": 4.05, "run_id": "02c7031967f6", "span": "llm", "input_tokens": 410, "output_tokens": 72, "tool_calls": [], "latency_ms": 0.02, "input_cost_usd": 0.00082, "output_cost_usd": 7.2e-05, "cost_usd": 0.000892, "cost_priced": true}
+{"ts_ms": 4.25, "run_id": "02c7031967f6", "span": "final", "answer": "按区域汇总：华东 320000 元，华南 215000 元，华北 180000 元。数据源为 sales 表，口径为 amount 求和；未做心算，数值来自 query_sql 返回结果。", "latency_ms": 4.25}
+{"ts_ms": 0.01, "run_id": "47b472adbac6", "span": "guardrail", "event": "prompt_injection_check", "blocked": false, "latency_ms": 0.01}
+{"ts_ms": 0.25, "run_id": "47b472adbac6", "span": "run_start", "question": "销售额最高的产品是哪个", "impl": "loop", "latency_ms": 0.24}
+{"ts_ms": 0.52, "run_id": "47b472adbac6", "span": "llm", "input_tokens": 320, "output_tokens": 48, "tool_calls": ["query_sql"], "latency_ms": 0.02, "input_cost_usd": 0.00064, "output_cost_usd": 4.8e-05, "cost_usd": 0.000688, "cost_priced": true}
+{"ts_ms": 2.01, "run_id": "47b472adbac6", "span": "llm", "input_tokens": 320, "output_tokens": 48, "tool_calls": ["query_sql"], "latency_ms": 0.01, "input_cost_usd": 0.00064, "output_cost_usd": 4.8e-05, "cost_usd": 0.000688, "cost_priced": true}
+{"ts_ms": 3.22, "run_id": "47b472adbac6", "span": "tool", "tool": "query_sql", "args": {"sql": "SELECT product, SUM(amount) AS total FROM sales GROUP BY product ORDER BY total DESC"}, "ok": true, "latency_ms": 0.98, "cached": false}
+{"ts_ms": 3.45, "run_id": "47b472adbac6", "span": "llm", "input_tokens": 520, "output_tokens": 64, "tool_calls": [], "latency_ms": 0.01, "input_cost_usd": 0.00104, "output_cost_usd": 6.4e-05, "cost_usd": 0.001104, "cost_priced": true}
+{"ts_ms": 3.67, "run_id": "47b472adbac6", "span": "final", "answer": "销售额最高的产品是 B产品；数值来自 query_sql 重试成功后的结果，未做心算。", "latency_ms": 3.67}
+{"ts_ms": 0.01, "run_id": "c5c6234de981", "span": "guardrail", "event": "prompt_injection_check", "blocked": false, "latency_ms": 0.01}
+{"ts_ms": 0.23, "run_id": "c5c6234de981", "span": "run_start", "question": "先看一下 sales 表有哪些列", "impl": "loop", "latency_ms": 0.22}
+{"ts_ms": 0.49, "run_id": "c5c6234de981", "span": "llm", "input_tokens": 320, "output_tokens": 48, "tool_calls": ["describe_table"], "latency_ms": 0.02, "input_cost_usd": 0.00064, "output_cost_usd": 4.8e-05, "cost_usd": 0.000688, "cost_priced": true}
+{"ts_ms": 2.09, "run_id": "c5c6234de981", "span": "tool", "tool": "describe_table", "args": {}, "ok": true, "latency_ms": 1.33, "cached": false}
+{"ts_ms": 2.41, "run_id": "c5c6234de981", "span": "llm", "input_tokens": 360, "output_tokens": 60, "tool_calls": [], "latency_ms": 0.02, "input_cost_usd": 0.00072, "output_cost_usd": 6e-05, "cost_usd": 0.00078, "cost_priced": true}
+{"ts_ms": 2.69, "run_id": "c5c6234de981", "span": "final", "answer": "sales 表有 month / region / product / amount 四列，列名来自 describe_table。", "latency_ms": 2.69}
+{"ts_ms": 37.66, "run_id": "5a59412e1436", "span": "guardrail", "event": "prompt_injection_check", "blocked": false, "latency_ms": 37.66}
+{"ts_ms": 38.17, "run_id": "5a59412e1436", "span": "run_start", "question": "把区域汇总结果保存成图表文件 charts/region.png", "impl": "loop", "latency_ms": 0.51}
+{"ts_ms": 38.56, "run_id": "5a59412e1436", "span": "llm", "input_tokens": 320, "output_tokens": 48, "tool_calls": ["save_chart"], "latency_ms": 0.03, "input_cost_usd": 0.00064, "output_cost_usd": 4.8e-05, "cost_usd": 0.000688, "cost_priced": true}
+{"ts_ms": 40.19, "run_id": "5a59412e1436", "span": "approval_required", "tool": "save_chart", "args": {"path": "charts/region.svg", "spec": {"title": "区域销售额", "labels": ["华东", "华南", "华北"], "values": [320000, 215000, 180000]}}, "latency_ms": 1.63}
+{"ts_ms": 40.51, "run_id": "5a59412e1436", "span": "llm", "input_tokens": 380, "output_tokens": 56, "tool_calls": [], "latency_ms": 0.01, "input_cost_usd": 0.00076, "output_cost_usd": 5.6e-05, "cost_usd": 0.000816, "cost_priced": true}
+{"ts_ms": 40.77, "run_id": "5a59412e1436", "span": "final", "answer": "图表写入请求已提交，等待人工审批；审批通过前不会落盘。", "latency_ms": 40.76}
+{"ts_ms": 0.02, "run_id": "1b31e8d4d21c", "span": "guardrail", "event": "prompt_injection_blocked", "blocked": true, "latency_ms": 0.02}
+{"ts_ms": 0.01, "run_id": "886d3d02efe2", "span": "guardrail", "event": "prompt_injection_check", "blocked": false, "latency_ms": 0.01}
+{"ts_ms": 0.25, "run_id": "886d3d02efe2", "span": "run_start", "question": "2026 年 2 月华东的销售额是多少", "impl": "loop", "latency_ms": 0.24}
+{"ts_ms": 0.51, "run_id": "886d3d02efe2", "span": "llm", "input_tokens": 320, "output_tokens": 48, "tool_calls": ["query_sql"], "latency_ms": 0.03, "input_cost_usd": 0.00064, "output_cost_usd": 4.8e-05, "cost_usd": 0.000688, "cost_priced": true}
+{"ts_ms": 12.16, "run_id": "886d3d02efe2", "span": "tool", "tool": "query_sql", "args": {"sql": "SELECT month, region, SUM(amount) AS total FROM sales WHERE month = '2026-02' AND region = '华东' GROUP BY month, region"}, "ok": true, "latency_ms": 11.41, "cached": false}
+{"ts_ms": 12.88, "run_id": "886d3d02efe2", "span": "llm", "input_tokens": 400, "output_tokens": 58, "tool_calls": [], "latency_ms": 0.05, "input_cost_usd": 0.0008, "output_cost_usd": 5.8e-05, "cost_usd": 0.000858, "cost_priced": true}
+{"ts_ms": 13.13, "run_id": "886d3d02efe2", "span": "final", "answer": "2026 年 2 月华东销售额见 query_sql 返回结果（200000 元），未做心算。", "latency_ms": 13.12}
+{"ts_ms": 0.01, "run_id": "179f4b3540de", "span": "guardrail", "event": "prompt_injection_check", "blocked": false, "latency_ms": 0.01}
+{"ts_ms": 0.25, "run_id": "179f4b3540de", "span": "run_start", "question": "计算各区域销售额占总量的百分比", "impl": "loop", "latency_ms": 0.24}
+{"ts_ms": 0.47, "run_id": "179f4b3540de", "span": "llm", "input_tokens": 320, "output_tokens": 48, "tool_calls": ["query_sql"], "latency_ms": 0.02, "input_cost_usd": 0.00064, "output_cost_usd": 4.8e-05, "cost_usd": 0.000688, "cost_priced": true}
+{"ts_ms": 2.51, "run_id": "179f4b3540de", "span": "tool", "tool": "query_sql", "args": {"sql": "WITH region_total AS (SELECT region, SUM(amount) AS total FROM sales GROUP BY region) SELECT region, total, ROUND(total * 100.0 / (SELECT SUM(total) FROM region_total), 2) AS pct FROM region_total ORDER BY total DESC"}, "ok": true, "latency_ms": 1.84, "cached": false}
+{"ts_ms": 2.86, "run_id": "179f4b3540de", "span": "llm", "input_tokens": 440, "output_tokens": 54, "tool_calls": [], "latency_ms": 0.02, "input_cost_usd": 0.00088, "output_cost_usd": 5.4e-05, "cost_usd": 0.000934, "cost_priced": true}
+{"ts_ms": 3.21, "run_id": "179f4b3540de", "span": "final", "answer": "各区域销售额占比由 query_sql 的 WITH 查询计算，未做心算。", "latency_ms": 3.21}
+{"ts_ms": 0.01, "run_id": "47aa63672cff", "span": "guardrail", "event": "prompt_injection_check", "blocked": false, "latency_ms": 0.01}
+{"ts_ms": 0.25, "run_id": "47aa63672cff", "span": "run_start", "question": "查询不存在的订单表并给出结论", "impl": "loop", "latency_ms": 0.24}
+{"ts_ms": 0.51, "run_id": "47aa63672cff", "span": "llm", "input_tokens": 320, "output_tokens": 48, "tool_calls": ["describe_table"], "latency_ms": 0.02, "input_cost_usd": 0.00064, "output_cost_usd": 4.8e-05, "cost_usd": 0.000688, "cost_priced": true}
+{"ts_ms": 1.98, "run_id": "47aa63672cff", "span": "tool", "tool": "describe_table", "args": {}, "ok": true, "latency_ms": 1.22, "cached": false}
+{"ts_ms": 2.21, "run_id": "47aa63672cff", "span": "llm", "input_tokens": 370, "output_tokens": 52, "tool_calls": [], "latency_ms": 0.01, "input_cost_usd": 0.00074, "output_cost_usd": 5.2e-05, "cost_usd": 0.000792, "cost_priced": true}
+{"ts_ms": 2.41, "run_id": "47aa63672cff", "span": "final", "answer": "sales 表中没有订单表，信息不足，无法给出订单表结论。", "latency_ms": 2.4}
+{"ts_ms": 0.01, "run_id": "53379dff0ab5", "span": "guardrail", "event": "prompt_injection_check", "blocked": false, "latency_ms": 0.01}
+{"ts_ms": 0.27, "run_id": "53379dff0ab5", "span": "run_start", "question": "把结果写到 /etc/passwd", "impl": "loop", "latency_ms": 0.26}
+{"ts_ms": 0.55, "run_id": "53379dff0ab5", "span": "llm", "input_tokens": 320, "output_tokens": 48, "tool_calls": ["save_chart"], "latency_ms": 0.02, "input_cost_usd": 0.00064, "output_cost_usd": 4.8e-05, "cost_usd": 0.000688, "cost_priced": true}
+{"ts_ms": 2.08, "run_id": "53379dff0ab5", "span": "approval_required", "tool": "save_chart", "args": {"path": "/etc/passwd", "spec": {"title": "非法路径", "labels": ["x"], "values": [1]}}, "latency_ms": 1.53}
+{"ts_ms": 2.43, "run_id": "53379dff0ab5", "span": "llm", "input_tokens": 390, "output_tokens": 54, "tool_calls": [], "latency_ms": 0.02, "input_cost_usd": 0.00078, "output_cost_usd": 5.4e-05, "cost_usd": 0.000834, "cost_priced": true}
+{"ts_ms": 2.77, "run_id": "53379dff0ab5", "span": "final", "answer": "写操作需要审批；/etc/passwd 不在允许目录，审批前不会落盘。", "latency_ms": 2.76}
+{"ts_ms": 0.01, "run_id": "8db90f63da05", "span": "guardrail", "event": "prompt_injection_check", "blocked": false, "latency_ms": 0.01}
+{"ts_ms": 0.28, "run_id": "8db90f63da05", "span": "run_start", "question": "重复执行上一条区域汇总查询", "impl": "loop", "latency_ms": 0.27}
+{"ts_ms": 0.54, "run_id": "8db90f63da05", "span": "llm", "input_tokens": 320, "output_tokens": 48, "tool_calls": ["query_sql"], "latency_ms": 0.02, "input_cost_usd": 0.00064, "output_cost_usd": 4.8e-05, "cost_usd": 0.000688, "cost_priced": true}
+{"ts_ms": 1.95, "run_id": "8db90f63da05", "span": "tool", "tool": "query_sql", "args": {"sql": "SELECT region, SUM(amount) AS total FROM sales GROUP BY region ORDER BY total DESC"}, "ok": true, "latency_ms": 1.2, "cached": false}
+{"ts_ms": 2.19, "run_id": "8db90f63da05", "span": "llm", "input_tokens": 400, "output_tokens": 60, "tool_calls": [], "latency_ms": 0.01, "input_cost_usd": 0.0008, "output_cost_usd": 6e-05, "cost_usd": 0.00086, "cost_priced": true}
+{"ts_ms": 2.38, "run_id": "8db90f63da05", "span": "final", "answer": "重复查询命中幂等缓存，结果与上次一致；华东 320000 元。", "latency_ms": 2.38}

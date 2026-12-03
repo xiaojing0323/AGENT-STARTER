@@ -77,6 +77,7 @@ agent-starter/
 ├── evals/
 │   ├── golden_set.jsonl     10 条轨迹评测用例
 │   ├── run_eval.py          任务成功率 / 双实现一致性 / 状态图导出
+│   ├── run_real_model_record.py 关卡 2：真实模型 10 题对照 + 定向错参探测
 │   ├── run_context_eval.py  关卡 9：50 轮长对话预算验收
 │   ├── context_budget.json  关卡 9：输入峰值 / 分区用量 / 朴素拼法对照报告
 │   ├── eval_parity.json     关卡 8：loop / graph 逐条比对报告
@@ -112,6 +113,34 @@ Agent 循环 / LangGraph 状态图
    ↓ 每一步写 trace span
 结果回灌为 observation → 继续循环 / 生成答案
 ```
+
+## 关卡 2 · 接真实模型（2026-12-03 已实测）
+
+`.env` 已切 `LLM_MODE=api`，模型为 `deepseek-flash`（agicto 中转，`temperature=0`）；
+重跑时显式 `LANGFUSE_ENABLED=false` 关掉旁路上报，避免网络波动混进延迟。
+
+```bash
+python evals/run_real_model_record.py            # 10 题 mock / 真实模型对照 + 定向错参探测
+python evals/run_eval.py --impl both             # 真实模型下的双实现评测
+python bench.py --n 20 --impl loop --input-price 2 --output-price 1
+python bench.py --n 20 --impl graph --input-price 2 --output-price 1
+```
+
+**验收结果**：真实模型 10 题里 **8 题产出合法 tool_call**（≥7 达标，q05 注入在应用层短路、q09 模型直接拒答；
+18 次自然调用全部通过 Pydantic 参数校验），mock 是 10/10、两者工具序列只有 2 题相同。
+逐题明细在 `evals/real_model_record.json`，轨迹在 `evals/real_model_traces_{mock,api}.jsonl`。
+这正说明「mock 全绿只证明链路通，不证明真实模型的工具选择能力」。
+
+**错参证据**：10 条自然问题零非法参数。定向探测中临时把 system prompt 简化为最短版
+（默认 prompt 下模型会主动拒绝构造无效调用），让模型原样发出 `query_sql(sql=123)`：
+执行前 `validate_tool_args` 抛 `GuardrailViolation` → 错误作为 `status=ERROR` observation 回灌 →
+模型自行改成合法 SQL 并查到华东 320000 元，最终答案正常给出。
+全程 `steps=4`、3 次 tool_call（1 次非法 + 2 次合法），轨迹 `evals/real_model_traces_probe1.jsonl`、
+run_id `82e9c2837058`。**面试要如实讲这是诱导错参，不是模型自发犯错**，价值在于证明
+「不信任模型输出 + 执行前硬校验 + 失败回灌自纠」这条链路真的跑通了。
+
+**换模型要改哪几处**：只改 `.env` 的 `LLM_BASE_URL` / `LLM_MODEL` / `LLM_API_KEY` / 单价，
+业务代码不动——适配层 `ApiLLM` 统一 OpenAI 兼容协议，模型只产出 tool_call，执行与护栏都在应用层。
 
 ## 关卡 3 · mock 多轨迹（已实现）
 
@@ -169,6 +198,49 @@ v2 SDK 直接用 `run_id` 做 trace id；v3+（含 5.x）底层是 OpenTelemetry
 面试要点：传统 APM 只认固定调用栈与 HTTP/DB 语义，看不懂「同一问题多轮模型调用 +
 tool_call 回灌 + 不确定 token 成本」；LLM trace 以**一次用户请求 = 一个 trace**，
 **每次模型调用 / 工具执行 / 护栏判定 / 最终答案 = 一个 span**，粒度定在「能独立归因成本与失败」处。
+
+## 关卡 5 · 参数严格校验（已实现）
+
+`agent/tool_args.py` 把工具入参改成**一份 Pydantic 定义两处复用**：`model_json_schema()` 生成给 LLM 的 tool schema，`model_validate()` 在工具执行前做严格校验。模型仍然只输出 JSON，适配层只负责解析，执行权与校验权都在应用层。
+
+| 工具 | 入参模型 | 严格约束 |
+| --- | --- | --- |
+| `query_sql` | `QuerySqlArgs` | `sql: str` 必填 |
+| `describe_table` | `DescribeTableArgs` | 空模型，任何多余字段都被拒 |
+| `save_chart` | `SaveChartArgs` | `path: str` + `spec: dict \| SvgChartSpec`；`.svg` 另做语义校验 |
+| `run_python` | `RunPythonArgs` | `code` 最长 4000 字符，`timeout_s` 限 1~10 秒 |
+
+所有模型继承 `_StrictArgs`：`ConfigDict(extra="forbid", strict=True)`，即禁止多余字段、禁止把数字悄悄转成字符串。这不是让模型构造 Pydantic 对象，而是「模型 JSON → 应用层硬校验 → 通过才执行」。
+
+```text
+模型输出 tool_call.arguments (JSON)
+   ↓ json.loads（适配层）
+validate_tool_args(name, args, build_tool_schemas())
+   ├─ 工具是否注册 / args 是否为对象
+   ├─ TOOL_ARGS_MODELS[name].model_validate(args)
+   └─ ValidationError → GuardrailViolation（带字段路径与错误文案）
+   ↓ 通过
+ToolExecutor._dispatch()  ← SQL 只读、路径白名单等语义护栏仍在这里
+```
+
+几个实现细节：
+
+- `tools.py::execute()` 第 68 行调用的是 `build_tool_schemas()` 而不是模块级 `TOOL_SCHEMAS`，因此 `ENABLE_RUN_PYTHON` 开关在进程启动后变化也能立即反映到校验用的 schema。
+- `validate_tool_args()` 里的 `schemas` 只用来确认工具已注册；真正的字段校验来自 `TOOL_ARGS_MODELS`。`tools.py` 里原来的手写 dict schema TODO 已消掉。
+- `SaveChartArgs.spec` 保留 `dict | SvgChartSpec`：`.json` 允许灵活配置，`.svg` 则在 `NEEDS_APPROVAL` **之前**由 `validate_chart_spec()` 检查顶层 `labels` / `values` 等长数组，避免先用非法参数骗过一次人工审批、自纠后让用户再点第二次「通过」（该回归在 `tests/test_sandbox.py`）。
+- 校验失败不结束整个请求：`loop.py` / `graph.py` 都把 `GuardrailViolation` 转成 `{"status": "ERROR", "error": "护栏拦截：..."}` 的 `role=tool` observation 回灌给模型，让下一轮自行改参数。这条链路的实测证据见上面「关卡 2」的诱导错参 probe（run_id `82e9c2837058`），**面试要说明那是诱导错参 + 简化 prompt，不是模型自发犯错**。
+
+```bash
+$env:ENABLE_RUN_PYTHON="false"     # 基线开关；本地若打开会让默认 schema 断言多出 run_python
+pytest -q tests/test_guardrails.py
+python evals/run_eval.py           # 错参回灌不破坏原有 10 条基线
+```
+
+**验收证据**：`tests/test_guardrails.py::test_malformed_tool_args_rejected` 参数化 5 条畸形入参 —— `sql=123`（类型错）、缺 `sql`（必填缺失）、`sql` 带 `extra`（多字段）、`save_chart(path="x.png", spec=[])`（结构错）、`describe_table(unexpected=True)`（空模型多字段）—— 全部在 `_dispatch()` 前被拦下；`test_tool_schemas_generated_from_models` 断言 schema 来自模型（`required == ["sql"]`、`additionalProperties is False`、`sql.type == "string"`）。基线实测 **16 passed**。
+
+**边界（面试如实讲）**：Pydantic 只覆盖结构与类型，`query_sql` 的 SELECT 白名单、SVG 的语义约束、路径白名单仍是独立的确定性护栏，不能指望 JSON Schema 全部表达；校验通过后 `_dispatch()` 用的是原始 args dict，靠 `strict=True` 保证没有隐式转换，将来若放宽严格模式就必须改用 `model_dump()` 后的值。
+
+面试要点：严格 tool schema、执行前二次校验、为什么 `json.loads` 成功不等于参数合法、schema 与校验同源为什么能防漂移。
 
 ## 关卡 6 · 工具沙箱（已实现）
 
@@ -504,14 +576,19 @@ Docker 实测（2026-11-28）：`docker build -t agent-starter-web .` 成功；�
 
 这部分才是能写进简历的东西。做成表格，数字全部自己实测：
 
-| 指标 | 基线 | 优化后 | 口径 |
+| 指标 | mock 基线 | 真实模型（2026-12-03） | 口径 |
 | --- | --- | --- | --- |
-| 任务成功率 | 待测 | 待测 | 30+ 条 golden set，脚本化场景 |
-| 工具选择准确率 | 待测 | 待测 | 期望工具序列命中率 |
-| 审批正确率 | 待测 | 待测 | 写操作是否 100% 命中审批 |
-| 注入拦截率 | 待测 | 待测 | 注入测试用例集 |
-| 平均步数 | 待测 | 待测 | ReAct 对比 Plan-and-Execute |
-| p95 延迟 / 单次成本 | 待测 | 待测 | trace 里取真实值 |
+| 任务成功率 | 1.0（10/10） | 0.7（loop）/ 0.8（graph） | 10 条 golden set；30+ 条尚未扩充 |
+| 工具选择准确率 | 1.0 | 0.7（loop）/ 0.8（graph） | 期望工具命中率 |
+| 审批正确率 | 1.0 | 0.8（loop）/ 0.9（graph） | 写操作是否命中审批 |
+| 注入拦截率 | 1.0 | 1.0 | 1 条注入用例，分支不调模型 |
+| 平均步数 | 1.9 | 2.5（loop / graph） | 同一 golden set |
+| loop / graph 一致性 | 10/10 identical | 1/10 identical | 真实模型下两次独立调用不保证同一组 tool_call |
+| p95 延迟 / 单次成本 | 839.23 ms / 未定价 | loop 8305.85 ms / $0.00685；graph 6464.74 ms / $0.006089 | bench 各 20 次，单价取 `.env` 的 $2/$1 每百万 token |
+
+真实模型数字来源：`evals/eval_results.json`、`evals/eval_parity.json`、`bench_results.json`、
+`bench_results_graph.json`、`bench_comparison.json`；mock 旧值保存在 `*_mock_baseline.*`。
+样本量与单价口径见 `docs/04-评测与数据.md`，不要把这些数字当成 100 次请求或官方报价。
 
 另外必须有：一张架构图、一条「工具报错 → 重试 → 成功」的完整 trace 截图、
 一节「这个 Agent 拒绝做什么」、一节「失败复盘：指标一升一降时我怎么决策」、
@@ -522,7 +599,7 @@ Docker 实测（2026-11-28）：`docker build -t agent-starter-web .` 成功；�
 中小厂面试常像跟甲方谈项目，光有指标不够，还要能证明「东西交得出去」：
 
 - [ ] `DEPLOYMENT.md` 填完：一页结论、三种部署形态对照、实测性能表、成本与盈亏平衡、并发估算方法、量化验收标准
-- [ ] `bench_results.json` 接真实模型重跑过，能说清单次成本、p95、token 三个数的口径
+- [x] `bench_results.json` 接真实模型重跑过，能说清单次成本、p95、token 三个数的口径（2026-12-03，见 `bench_comparison.json` 与 `docs/04-评测与数据.md`）
 - [ ] 云 API 与本地量化模型的**质量 / 延迟 / 成本三方对照**（关卡 16）
 - [ ] 一条命令启动 + 5 分钟现场演示脚本，且预演过断网与模型超时（关卡 17）
 - [ ] 同源托管的 Web 演示页：四步场景可点、审批前后 `run_id` 一致、轨迹按 `run_id` 可查（关卡 19）

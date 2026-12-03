@@ -1,0 +1,18 @@
+{
+  "impl": "loop",
+  "llm_mode": "api",
+  "requests": 20,
+  "blocked": 2,
+  "errors": 0,
+  "latency_p50_ms": 4636.2,
+  "latency_p95_ms": 8305.85,
+  "tool_p95_ms": 1.74,
+  "avg_input_tokens": 3221.2,
+  "avg_output_tokens": 407.9,
+  "avg_total_tokens": 3629.1,
+  "price_per_million_input": 2.0,
+  "price_per_million_output": 1.0,
+  "daily_requests": 1000,
+  "cost_per_request": 0.00685,
+  "monthly_cost_estimate": 205.51
+}
