@@ -15,6 +15,7 @@ from typing import Any, Awaitable, Callable
 
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
+from mcp.types import TextResourceContents
 
 ROOT = Path(__file__).resolve().parents[1]
 SERVER = ROOT / "mcp_server.py"
@@ -24,6 +25,13 @@ def _payload(result: Any) -> dict[str, Any]:
     assert not result.isError, result
     assert result.content and getattr(result.content[0], "text", None)
     return json.loads(result.content[0].text)
+
+
+def _resource_text(result: Any) -> str:
+    """read_resource 返回 Text/Blob 联合类型，先断言再访问 .text。"""
+    content = result.contents[0]
+    assert isinstance(content, TextResourceContents), type(content)
+    return content.text
 
 
 async def _with_server(tmp_path: Path,
@@ -67,7 +75,7 @@ def test_third_party_client_discovers_three_tools_and_resources(tmp_path: Path) 
         uris = [str(resource.uri) for resource in resources.resources]
         assert "agent://tools" in uris and "agent://audit" in uris
         catalog = await session.read_resource("agent://tools")
-        data = json.loads(catalog.contents[0].text)
+        data = json.loads(_resource_text(catalog))
         assert [item["name"] for item in data["tools"]] == names
         assert next(item for item in data["tools"]
                     if item["name"] == "save_chart")["requires_approval"] is True
@@ -131,7 +139,7 @@ def test_write_tool_returns_needs_approval_without_side_effect(tmp_path: Path) -
         assert not (ROOT / "artifacts" / "charts" / name).exists()
 
         audit = await session.read_resource("agent://audit")
-        records = json.loads(audit.contents[0].text)["records"]
+        records = json.loads(_resource_text(audit))["records"]
         assert records[-1]["status"] == "NEEDS_APPROVAL"
 
     _run(tmp_path, check)
