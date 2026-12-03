@@ -8,11 +8,12 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse, Response
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+from .auth import AccessGuard
 from .cache import get_answer_cache
 from .checkpoint import (
     COMPLETED,
@@ -39,6 +40,43 @@ _executor = ToolExecutor()
 _store = CheckpointStore()
 _memory = MemoryStore()  # 关卡 9：sessions/ 与 profiles/ 落盘
 _traces: dict[str, Trace] = {}  # run_id -> Trace，供 /feedback 把 score 挂回同一次 trace
+
+# 关卡 20：公网鉴权。DEMO_TOKEN 为空时 guard.enabled=False，中间件整段放行。
+_guard = AccessGuard(
+    token=settings.demo_token,
+    rate_limit_per_minute=settings.rate_limit_per_minute,
+    daily_request_limit=settings.daily_request_limit,
+    daily_budget_usd=settings.daily_budget_usd,
+)
+# 首页与静态资源必须匿名可达，否则访客连输入口令的页面都打不开。
+_PUBLIC_PATHS = frozenset({"/", "/health", "/favicon.ico", "/apple-touch-icon.png"})
+_REJECT_TEXT = {
+    "rate_limited": "请求过于频繁，请稍后再试",
+    "request_cap": "今日请求数已达上限，请明天再来",
+    "budget_cap": "今日演示预算已用尽，请明天再来",
+}
+
+
+@app.middleware("http")
+async def access_control(request: Request, call_next):
+    path = request.url.path
+    if not _guard.enabled or path in _PUBLIC_PATHS or path.startswith("/static/"):
+        return await call_next(request)
+    if not _guard.check_token(request.headers.get("x-demo-token", "")):
+        return JSONResponse(
+            status_code=401,
+            content={"detail": "缺少或错误的访问口令，请在页面右上角输入后重试"},
+            headers={"WWW-Authenticate": "DemoToken"},
+        )
+    client = request.client.host if request.client else "unknown"
+    allowed, reason = _guard.admit(client)
+    if not allowed:
+        return JSONResponse(
+            status_code=429,
+            content={"detail": _REJECT_TEXT.get(reason, "访问被拒绝"), "reason": reason},
+            headers={"Retry-After": "60" if reason == "rate_limited" else "86400"},
+        )
+    return await call_next(request)
 
 
 class AskRequest(BaseModel):
@@ -77,7 +115,8 @@ def health() -> dict:
             "routing": {"enabled": settings.routing_enabled,
                         "fast_model": settings.llm_fast_model,
                         "primary_model": settings.model},
-            "context_budget": ContextBudget.from_settings().describe()}
+            "context_budget": ContextBudget.from_settings().describe(),
+            "access_control": _guard.status()}
 
 
 @app.post("/ask")
@@ -101,6 +140,8 @@ def ask(req: AskRequest) -> dict:
             and not result.get("blocked") and result.get("status") != WAITING:
         _memory.record_turn(req.session_id, req.question, result["answer"],
                             report=memory.last_report)
+    # 关卡 20：按本轮真实 llm span 的 cost_usd 记账，价格未配置时记 0。
+    _guard.record_cost(_run_cost_usd(trace))
     return result
 
 
@@ -127,6 +168,10 @@ def approve(req: ApproveRequest) -> dict:
     if ids and ids.get("session_id") and result.get("status") == COMPLETED \
             and result.get("answer"):
         _memory.record_turn(ids["session_id"], cp.get("question", ""), result["answer"])
+    # 审批续跑同样调用模型，按同一个 run_id 的 llm span 记账。
+    resumed_trace = _traces.get(req.run_id)
+    if resumed_trace is not None:
+        _guard.record_cost(_run_cost_usd(resumed_trace))
     return result
 
 
@@ -196,6 +241,29 @@ def traces(limit: int = 30, run_id: str | None = None) -> list[dict]:
             continue
         records.append(record)
     return records[-limit:]
+
+
+def _run_cost_usd(trace: Trace) -> float:
+    """从本轮 trace 的 llm span 累加真实成本；无定价时 span 里 cost_usd 为 0。"""
+    total = 0.0
+    for record in _read_trace_records(Path(settings.trace_path)):
+        if record.get("run_id") == trace.run_id and record.get("span") == "llm":
+            total += float(record.get("cost_usd", 0) or 0)
+    return total
+
+
+def _read_trace_records(path: Path) -> list[dict]:
+    if not path.exists():
+        return []
+    records: list[dict] = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        try:
+            records.append(json.loads(line))
+        except json.JSONDecodeError:
+            continue
+    return records
 
 
 def _run(question: str, impl: str, trace: Trace,

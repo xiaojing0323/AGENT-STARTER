@@ -61,6 +61,11 @@ class Settings:
     langfuse_secret_key: str = os.getenv("LANGFUSE_SECRET_KEY", "")
     langfuse_host: str = os.getenv("LANGFUSE_HOST", "https://cloud.langfuse.com")
     langfuse_user_id: str = os.getenv("LANGFUSE_USER_ID", "")
+    # 关卡 20：公网演示的三道门。DEMO_TOKEN 为空时整套关闭，本地开发零影响。
+    demo_token: str = os.getenv("DEMO_TOKEN", "").strip()
+    rate_limit_per_minute: int = int(os.getenv("RATE_LIMIT_PER_MINUTE", "60"))
+    daily_request_limit: int = int(os.getenv("DAILY_REQUEST_LIMIT", "200"))
+    daily_budget_usd: float = float(os.getenv("DAILY_BUDGET_USD", "0"))
     # 关卡 12：MCP 是进程外边界，审计与 trace 分开落盘；客户端身份由部署方注入。
     mcp_trace_path: str = os.getenv("MCP_TRACE_PATH", "mcp_traces.jsonl")
     mcp_audit_log: str = os.getenv("MCP_AUDIT_LOG", "mcp_audit.jsonl")

@@ -41,8 +41,11 @@
   const POSITION_TITLES = { head: 'head · 首因', middle: 'middle · 低谷', tail: 'tail · 近因' };
   const SECTION_NAMES = ['system', 'history', 'retrieval'];
   const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
-  const STORAGE = { session: 'da.session_id', user: 'da.user_id' };
+  const STORAGE = { session: 'da.session_id', user: 'da.user_id', token: 'da.demo_token' };
   const DEFAULT_IDS = { session_id: 'demo_s1', user_id: 'demo_u1' };
+  // 关卡 20：口令只存会话内，关标签页即失效，不写 localStorage / 不进证据文件。
+  let demoToken = '';
+  try { demoToken = sessionStorage.getItem(STORAGE.token) || ''; } catch (_) { demoToken = ''; }
 
   const state = {
     runId: null, busy: false, llmMode: null,
@@ -68,6 +71,7 @@
 
   async function api(path, options = {}) {
     const headers = { ...(options.body ? { 'Content-Type': 'application/json' } : {}), ...(options.headers || {}) };
+    if (demoToken) headers['X-Demo-Token'] = demoToken;
     const response = await fetch(path, { ...options, headers });
     let payload = null;
     try {
@@ -80,9 +84,15 @@
       const text = typeof detail === 'string' ? detail : detail ? JSON.stringify(detail) : `HTTP ${response.status}`;
       const error = new Error(text);
       error.status = response.status;
+      if (response.status === 401) showTokenGate(true);
       throw error;
     }
     return payload;
+  }
+
+  function showTokenGate(visible) {
+    const field = $('token-field');
+    if (field) field.hidden = !visible;
   }
 
   function toast(message, kind = 'info') {
@@ -499,6 +509,9 @@
       $('mock-note').hidden = health.llm_mode !== 'mock';
       state.llmMode = health.llm_mode || null;
       state.budgetConfig = health.context_budget || state.budgetConfig;
+      // 关卡 20：服务端开了鉴权就显示口令框，已解锁则保持隐藏。
+      const ac = health.access_control || {};
+      showTokenGate(Boolean(ac.enabled) && !demoToken);
       const list = $('env-list');
       clear(list);
       list.appendChild(kv('status', health.status));
@@ -508,6 +521,12 @@
       list.appendChild(kv('checkpoint_dir', health.checkpoint_dir));
       list.appendChild(kv('恢复租约(s)', health.approval_lease_seconds));
       list.appendChild(kv('memory_dir', health.memory_dir));
+      list.appendChild(kv('访问鉴权', ac.enabled ? '已启用' : '未启用'));
+      if (ac.enabled) {
+        list.appendChild(kv('今日请求', `${ac.today_requests} / ${ac.daily_request_limit || '不限'}`));
+        const costCap = ac.daily_budget_usd ? ` / $${ac.daily_budget_usd}` : ' / 不限';
+        list.appendChild(kv('今日成本', `$${ac.today_cost_usd}${costCap}`));
+      }
       const budget = health.context_budget;
       if (budget) {
         const ratios = budget.ratios || {};
@@ -885,6 +904,19 @@
   });
 
   $('pref-form').addEventListener('submit', savePreferences);
+  $('token-save').addEventListener('click', () => {
+    const value = $('demo-token').value.trim();
+    if (!value) { toast('请先输入访问口令', 'err'); return; }
+    demoToken = value;
+    try { sessionStorage.setItem(STORAGE.token, value); } catch (_) { /* 隐私模式下忽略 */ }
+    $('demo-token').value = '';
+    showTokenGate(false);
+    toast('口令已保存，正在重新加载状态…', 'info');
+    Promise.all([loadHealth(), loadMemory(), refreshPending(), loadTraces()]).catch(() => {});
+  });
+  $('demo-token').addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') $('token-save').click();
+  });
   $('session-input').addEventListener('change', handleIdentityChange);
   $('user-input').addEventListener('change', handleIdentityChange);
   $('identity-new').addEventListener('click', newSession);

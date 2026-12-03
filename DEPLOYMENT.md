@@ -226,6 +226,9 @@ memory / 图表都写到 `demo-runtime` 卷，不会覆盖宿主机文件。
    以 `Dockerfile` 构建镜像，映射容器 8000 端口到公网 HTTP 入口；按服务商要求配 HTTPS 与域名。
 3. **公网环境显式设置** `LLM_MODE`（mock 或 api）、`LLM_API_KEY`、`LLM_BASE_URL` 与单价；
    不要把密钥写进 Dockerfile 或提交到仓库。
+   用真实 key 时按关卡 20 补三道门：`DEMO_TOKEN`（随机长串）、`RATE_LIMIT_PER_MINUTE`、
+   `DAILY_REQUEST_LIMIT`；要按成本封顶再设 `DAILY_BUDGET_USD` 并填两个单价。
+   **顺序不能颠倒**：先把模型平台的 key 日额度调到最低可接受值，再上线。
 4. 访问 `<公网域名>/health` 确认返回 `ok`，再跑一遍四步演示，确认审批前后 `run_id` 一致、
    图表可由 `/artifacts/{path}` 同源回传。
 5. 把真实地址替换 `README.md` 首屏与下面的占位符，并记录部署日期与服务商：
@@ -238,7 +241,9 @@ memory / 图表都写到 `demo-runtime` 卷，不会覆盖宿主机文件。
 - [ ] `/health` 返回 `ok`，且 `llm_mode` 与现场演示口径一致（mock 必须在页面醒目提示）
 - [ ] 四步演示全通；审批 `run_id` 不变、`replayed_calls=1`；轨迹可按 `run_id` 查询
 - [ ] 密钥只通过环境变量注入；`git status` 无 `.env` 变更被提交
-- [ ] **补鉴权与用户隔离**后再开放 `/ask`、`/approve`、`/artifacts`；当前实现默认无鉴权
+- [ ] 关卡 20 三道门已开启：`DEMO_TOKEN` 已设、限流与日请求上限已配；未设口令时 `/ask`、`/approve`、`/artifacts` 是裸接口，禁止上线
+- [ ] 用真实 key 前，**先在模型平台把日额度调到最低可接受值**；`DAILY_BUDGET_USD>0` 时两个单价必须都填，否则记 0 成本不触发预算闸门
+- [ ] 多用户归属隔离仍未做（`/traces`、`/memory`、`/artifacts` 不按用户隔离）；公网版宣称"演示"而非"多租户服务"
 - [ ] 运行期卷有容量与清理策略；日志留存与 trace 脱敏符合数据边界
 - [ ] 断网 / 模型超时降级路径已预演（关卡 17 待办）
 - [ ] README 首屏占位符已替换为真实链接，否则不算「可公网访问的 Demo」

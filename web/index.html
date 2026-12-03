@@ -18,6 +18,12 @@
       </div>
     </div>
     <div class="topbar-right">
+      <label class="token-field" id="token-field" hidden>
+        访问口令
+        <input id="demo-token" type="password" maxlength="128" autocomplete="off"
+               spellcheck="false" placeholder="输入口令后解锁演示" />
+        <button id="token-save" class="btn btn-ghost btn-sm" type="button">解锁</button>
+      </label>
       <span id="health-pill" class="pill pill-muted">连接中</span>
       <span id="mock-note" class="mock-note" hidden>当前为 mock 模式，指标不代表真实性能</span>
     </div>

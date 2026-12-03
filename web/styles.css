@@ -67,6 +67,17 @@ h1, h2, p { margin: 0; }
 .topbar h1 { font-size: 18px; letter-spacing: 0.01em; }
 .brand-sub { color: var(--muted); font-size: 12px; margin-top: 2px; }
 .topbar-right { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; justify-content: flex-end; }
+.token-field {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding: 6px 10px; border: 1px solid var(--warn); border-radius: 10px;
+  background: var(--surface-2); color: var(--warn); font-size: 12px; font-weight: 700;
+}
+.token-field[hidden] { display: none; }
+.token-field input {
+  width: 190px; padding: 6px 9px; border-radius: 7px;
+  border: 1px solid var(--line); background: var(--bg); color: var(--text); font-size: 12px;
+}
+.token-field input:focus { outline: 2px solid var(--warn); outline-offset: 1px; }
 
 .mock-note {
   color: #3d2200;
