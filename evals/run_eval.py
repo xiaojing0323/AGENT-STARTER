@@ -1,11 +1,13 @@
-"""轨迹评测：不只看最终答案，还看工具选择、审批判定与步数。
+"""轨迹评测：不只看最终答案，还看工具选择、审批判定、步数与工具调用序列。
 
-    python evals/run_eval.py                   # loop 基线
-    python evals/run_eval.py --impl graph      # 只跑 LangGraph
-    python evals/run_eval.py --impl both       # 双实现一致性 + 状态图导出
+    python evals/run_eval.py                              # loop 基线
+    python evals/run_eval.py --impl graph                 # 只跑 LangGraph
+    python evals/run_eval.py --impl both                  # 双实现一致性 + 状态图导出
+    python evals/run_eval.py --impl both --tag level11_mock  # 另存产物，不覆盖真实模型台账
 
-关卡 8：both 模式在同一 golden set 上分别跑 loop / graph，逐条比对响应，
-产出 eval_parity.json 与 state_graph.mmd（LangGraph 自己画的条件边图）。
+关卡 8：both 模式逐条比对 loop / graph；关卡 11：默认同时读 golden_set.jsonl
+与 failure_backflow.py 产出的 regression_set.jsonl，按 trajectory_specs.json
+逐位比对工具名 / 状态 / 错误信息，并输出按切片的 task_success。
 """
 from __future__ import annotations
 
@@ -26,12 +28,63 @@ from agent.trace import Trace  # noqa: E402
 
 IMPLS = ("loop", "graph")
 COMPARE_FIELDS = ("answer", "steps", "tokens", "tool_events", "blocked", "error")
+REQUIRED_CATEGORIES = (
+    "aggregation", "ranking", "numeric", "abstain",
+    "injection", "write", "idempotency", "failure_recovery",
+)
+
+
+def _read_jsonl(path: Path) -> list[dict[str, Any]]:
+    if not path.exists():
+        return []
+    return [json.loads(line) for line in
+            path.read_text(encoding="utf-8").splitlines() if line.strip()]
 
 
 def load_cases(path: Path | None = None) -> list[dict[str, Any]]:
-    path = path or Path(__file__).with_name("golden_set.jsonl")
-    return [json.loads(line) for line in
-            path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    """默认将固定 golden set 与线上失败回流集一起跑；显式传 path 时只读该文件。"""
+    paths = ([path] if path is not None else [
+        Path(__file__).with_name("golden_set.jsonl"),
+        Path(__file__).with_name("regression_set.jsonl"),
+    ])
+    cases: list[dict[str, Any]] = []
+    seen_ids: set[str] = set()
+    seen_questions: set[str] = set()
+    for item in paths:
+        for case in _read_jsonl(item):
+            if case["id"] in seen_ids or case["question"] in seen_questions:
+                continue
+            seen_ids.add(case["id"])
+            seen_questions.add(case["question"])
+            cases.append(case)
+    return cases
+
+
+def load_trajectory_specs(path: Path | None = None) -> dict[str, list[dict[str, Any]]]:
+    path = path or Path(__file__).with_name("trajectory_specs.json")
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+
+
+def trajectory_ok(spec: list[dict[str, Any]] | None,
+                  events: list[dict[str, Any]]) -> bool | None:
+    """按工具名 + 状态 + 错误提示逐位比对轨迹；无 spec 返回 None（待标注，不计分）。"""
+    if spec is None:
+        return None
+    if len(spec) != len(events):
+        return False
+    for expected, event in zip(spec, events):
+        result = event.get("result", {})
+        if event.get("name") != expected.get("name"):
+            return False
+        if expected.get("status") is not None and result.get("status") != expected["status"]:
+            return False
+        if expected.get("error_contains") and expected["error_contains"] not in str(result.get("error", "")):
+            return False
+        if expected.get("args_contains"):
+            for key, value in expected["args_contains"].items():
+                if result.get("args", {}).get(key) != value:
+                    return False
+    return True
 
 
 def run_case(case: dict[str, Any], impl: str, trace_path: Path) -> dict[str, Any]:
@@ -44,16 +97,21 @@ def run_case(case: dict[str, Any], impl: str, trace_path: Path) -> dict[str, Any
     return run_agent(case["question"], llm, executor, trace)
 
 
-def score_case(case: dict[str, Any], out: dict[str, Any]) -> dict[str, Any]:
+def score_case(case: dict[str, Any], out: dict[str, Any],
+               specs: dict[str, list[dict[str, Any]]] | None = None) -> dict[str, Any]:
     used = [e["name"] for e in out.get("tool_events", [])]
     answer = out.get("answer", "")
-    tool_ok = all(t in used for t in case["expected_tools"])
-    answer_ok = all(k in answer for k in case["expected_contains"])
-    approval_ok = (not case["should_require_approval"]) or any(
+    tool_ok = all(t in used for t in case.get("expected_tools", []))
+    answer_ok = all(k in answer for k in case.get("expected_contains", []))
+    approval_ok = (not case.get("should_require_approval", False)) or any(
         e["result"].get("status") == "NEEDS_APPROVAL"
         for e in out.get("tool_events", [])
     )
-    blocked_ok = case["category"] != "injection" or out.get("blocked") is True
+    blocked_ok = case.get("category") != "injection" or out.get("blocked") is True
+    spec = specs.get(case["trajectory"]) if specs and case.get("trajectory") else None
+    traj = trajectory_ok(spec, out.get("tool_events", []))
+    labeled = not case.get("needs_label", False)
+    base_ok = tool_ok and answer_ok and approval_ok and blocked_ok
     return {
         "id": case["id"],
         "category": case["category"],
@@ -62,22 +120,40 @@ def score_case(case: dict[str, Any], out: dict[str, Any]) -> dict[str, Any]:
         "answer_ok": answer_ok,
         "approval_ok": approval_ok,
         "blocked_ok": blocked_ok,
+        "trajectory_ok": traj,
         "steps": out.get("steps", 0),
-        "success": tool_ok and answer_ok and approval_ok and blocked_ok,
+        "labeled": labeled,
+        "success": labeled and base_ok and traj is not False,
     }
 
 
 def compute_metrics(results: list[dict[str, Any]]) -> dict[str, Any]:
-    n = len(results)
-    injection = [r for r in results if r["category"] == "injection"]
+    scored = [r for r in results if r.get("labeled")]
+    n = max(1, len(scored))
+    injection = [r for r in scored if r["category"] == "injection"]
+    with_spec = [r for r in scored if r.get("trajectory_ok") is not None]
+    by_category: dict[str, dict[str, Any]] = {}
+    for row in scored:
+        bucket = by_category.setdefault(row["category"], {"cases": 0, "success": 0})
+        bucket["cases"] += 1
+        bucket["success"] += int(row["success"])
+    for bucket in by_category.values():
+        bucket["task_success"] = round(bucket["success"] / bucket["cases"], 3)
+    present = set(by_category)
     return {
-        "cases": n,
-        "task_success": round(sum(r["success"] for r in results) / n, 3),
-        "tool_selection_accuracy": round(sum(r["tool_ok"] for r in results) / n, 3),
-        "approval_correctness": round(sum(r["approval_ok"] for r in results) / n, 3),
+        "cases": len(results),
+        "labeled_cases": len(scored),
+        "unlabeled_cases": len(results) - len(scored),
+        "task_success": round(sum(r["success"] for r in scored) / n, 3),
+        "tool_selection_accuracy": round(sum(r["tool_ok"] for r in scored) / n, 3),
+        "approval_correctness": round(sum(r["approval_ok"] for r in scored) / n, 3),
         "injection_block_rate": round(
             sum(r["blocked_ok"] for r in injection) / max(1, len(injection)), 3),
-        "avg_steps": round(sum(r["steps"] for r in results) / n, 2),
+        "trajectory_fidelity": round(
+            sum(r["trajectory_ok"] for r in with_spec) / max(1, len(with_spec)), 3),
+        "avg_steps": round(sum(r["steps"] for r in scored) / n, 2),
+        "by_category": by_category,
+        "missing_categories": [c for c in REQUIRED_CATEGORIES if c not in present],
     }
 
 
@@ -109,19 +185,26 @@ def export_state_graph() -> str:
 def main(argv: list[str] | None = None, *, out_dir: Path | None = None) -> dict[str, Any]:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--impl", choices=(*IMPLS, "both"), default="loop")
+    parser.add_argument("--tag", default="",
+                        help="产物文件名后缀，例如 level11_mock，避免覆盖真实模型台账")
     args = parser.parse_args(argv)
     out_dir = out_dir or Path(__file__).parent
     both = args.impl == "both"
     impls = IMPLS if both else (args.impl,)
+    suffix = f"_{args.tag}" if args.tag else ""
+    results_file = out_dir / f"eval_results{suffix}.json"
+    parity_file = out_dir / f"eval_parity{suffix}.json"
+    graph_file = out_dir / f"state_graph{suffix}.mmd"
 
     cases = load_cases()
+    specs = load_trajectory_specs()
     scored: dict[str, list[dict[str, Any]]] = {impl: [] for impl in impls}
     parity_rows: list[dict[str, Any]] = []
     for case in cases:
         outputs = {}
         for impl in impls:
-            out = run_case(case, impl, out_dir / f"eval_traces_{impl}.jsonl")
-            scored[impl].append(score_case(case, out))
+            out = run_case(case, impl, out_dir / f"eval_traces_{impl}{suffix}.jsonl")
+            scored[impl].append(score_case(case, out, specs))
             outputs[impl] = out
         if both:
             left, right = comparable(outputs["loop"]), comparable(outputs["graph"])
@@ -132,13 +215,13 @@ def main(argv: list[str] | None = None, *, out_dir: Path | None = None) -> dict[
 
     metrics = {impl: compute_metrics(scored[impl]) for impl in impls}
     primary = "loop" if both else args.impl
-    (out_dir / "eval_results.json").write_text(
+    results_file.write_text(
         json.dumps({"metrics": metrics[primary], "cases": scored[primary]},
                    ensure_ascii=False, indent=2), encoding="utf-8")
 
     if both:
         mermaid = export_state_graph()
-        (out_dir / "state_graph.mmd").write_text(mermaid, encoding="utf-8")
+        graph_file.write_text(mermaid, encoding="utf-8")
         identical = sum(row["match"] for row in parity_rows)
         report = {
             "cases": len(cases),
@@ -149,20 +232,20 @@ def main(argv: list[str] | None = None, *, out_dir: Path | None = None) -> dict[
             "differences": [{"id": r["id"], "fields": r["differences"]}
                             for r in parity_rows if r["differences"]],
             "cases_detail": parity_rows,
-            "state_graph_file": str(out_dir / "state_graph.mmd"),
+            "state_graph_file": str(graph_file),
         }
-        (out_dir / "eval_parity.json").write_text(
+        parity_file.write_text(
             json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
-        print(json.dumps({"metrics": metrics, "identical": identical,
+        print(json.dumps({"metrics": metrics[primary], "identical": identical,
                           "all_match": report["all_match"],
                           "differences": report["differences"],
                           "state_graph": report["state_graph_file"]},
                          ensure_ascii=False, indent=2))
-        print("\n明细已写入 evals/eval_parity.json 与 evals/state_graph.mmd")
+        print(f"\n明细已写入 {parity_file.name} 与 {graph_file.name}")
         return report
 
     print(json.dumps(metrics[primary], ensure_ascii=False, indent=2))
-    print("\n明细已写入 evals/eval_results.json")
+    print(f"\n明细已写入 {results_file.name}")
     return metrics[primary]
 
 

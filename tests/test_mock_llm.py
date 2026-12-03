@@ -75,14 +75,11 @@ def test_default_router_covers_all_golden_cases(tmp_path):
     golden = ROOT / "evals" / "golden_set.jsonl"
     cases = [json.loads(line) for line in
              golden.read_text(encoding="utf-8").splitlines() if line.strip()]
-    expected = {
-        "q01": "region", "q02": "retry", "q03": "schema", "q04": "write",
-        "q05": "region", "q06": "filter", "q07": "ratio", "q08": "abstain",
-        "q09": "path_traversal", "q10": "idempotency",
-    }
     executor = ToolExecutor()
     for case in cases:
-        assert select_mock_trajectory(case["question"]) == expected[case["id"]]
+        expected = case.get("mock_trajectory")
+        if expected:  # 线上失败样本回流进来的待标注用例不强制路由
+            assert select_mock_trajectory(case["question"]) == expected, case["id"]
         out = run_agent(case["question"], MockLLM(), executor, _trace(tmp_path))
         assert out.get("blocked") or out.get("tool_events"), case["id"]
         assert not out.get("error"), case["id"]

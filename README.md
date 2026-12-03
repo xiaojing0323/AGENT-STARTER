@@ -75,13 +75,17 @@ agent-starter/
 │   ├── main.py              FastAPI：/ask /approve /preferences /memory /pending /runs /feedback /traces + 同源静态页
 │   └── memory.py            关卡 9：三层记忆 + 上下文预算视图（完整状态不改）
 ├── evals/
-│   ├── golden_set.jsonl     10 条轨迹评测用例
-│   ├── run_eval.py          任务成功率 / 双实现一致性 / 状态图导出
+│   ├── golden_set.jsonl     34 条轨迹评测用例（八类必覆盖 + schema/filter/ratio/path_traversal）
+│   ├── trajectory_specs.json 关卡 11：按工具名/状态/错误信息逐位比对的轨迹规格
+│   ├── run_eval.py          五项指标 + 轨迹保真度 + 按切片成功率 / 双实现一致性
+│   ├── failure_backflow.py  关卡 11：负反馈/运行错误 → 回归候选 → 待标注回归集
+│   ├── regression_set.jsonl 关卡 11：线上失败回流集（按需生成，needs_label 标注前不计分）
 │   ├── run_real_model_record.py 关卡 2：真实模型 10 题对照 + 定向错参探测
 │   ├── run_context_eval.py  关卡 9：50 轮长对话预算验收
 │   ├── context_budget.json  关卡 9：输入峰值 / 分区用量 / 朴素拼法对照报告
-│   ├── eval_parity.json     关卡 8：loop / graph 逐条比对报告
-│   └── state_graph.mmd      关卡 8：LangGraph 自己导出的条件边图
+│   ├── eval_parity.json     关卡 8：历史 10 条真实模型逐条比对报告
+│   ├── eval_parity_level11_mock.json 关卡 11：34 条 mock 双实现比对报告
+│   └── state_graph_level11_mock.mmd 关卡 11：34 条评测同源导出的状态图
 ├── tests/
 │   ├── test_guardrails.py   护栏回归测试
 │   ├── test_sandbox.py      工具沙箱测试：路径白名单 / 审批副作用 / 子进程隔离
@@ -359,14 +363,15 @@ WAITING_APPROVAL ──approved=false──> REJECTED（终态）
 ```bash
 $env:LLM_MODE="mock"; $env:LANGFUSE_ENABLED="false"; $env:MOCK_TRAJECTORY=""
 $env:AGENT_IMPL="graph"; python demo.py "按区域汇总销售额"   # 切实现跑一次
-python evals/run_eval.py --impl both                       # 同一 golden set 双实现对比
+python evals/run_eval.py --impl both --tag level11_mock   # 34 条同一 golden set 双实现对比
 pytest -q tests/test_graph_parity.py                       # 一致性 + 状态图回归
 ```
 
-**实测（mock，10 条 golden set）**：loop 与 graph 的五项指标完全相同 ——
-任务成功 1.0、工具选择 1.0、审批正确率 1.0、注入拦截 1.0、平均 1.9 步；
-逐条比对 `answer / steps / tokens / tool_events / blocked / error` 共 **10/10 identical，0 差异**。
-报告在 `evals/eval_parity.json`；不带参数跑 `evals/run_eval.py` 仍是原来的 loop 基线，
+**实测（mock，34 条 golden set，关卡 11 扩充后重跑）**：loop 与 graph 的指标完全相同 ——
+任务成功 1.0、工具选择 1.0、审批正确率 1.0、注入拦截 1.0、轨迹保真度 1.0、平均 1.91 步；
+逐条比对 `answer / steps / tokens / tool_events / blocked / error` 共 **34/34 identical，0 差异**。
+报告在 `evals/eval_parity_level11_mock.json`；旧的 10 条真实模型报告留在 `evals/eval_parity.json`
+作为历史证据，不要拿它冒充 34 条的新结果。不带参数跑 `evals/run_eval.py` 仍是 loop 基线，
 `--impl graph` 只跑 graph。迁移中修掉了两处「悄悄不一致」：graph 正常完成路径原来不返回
 `counters`；护栏错误的 observation 少「护栏拦截：」前缀，会让 q02 的重试轨迹与 loop 不同。
 现在两种实现的响应契约对齐（注入拦截分支也都返回 `tokens=0`），否则上层根本无法无感切换。
@@ -495,6 +500,47 @@ pytest -q tests/test_memory.py                              # 17 条单元 / HTT
 面试要点：context engineering、上下文窗口预算分配、lost-in-the-middle 的头尾摆放、
 三层记忆的生命周期与安全边界、为什么不能让模型自己写长期记忆。
 
+## 关卡 11 · 扩充轨迹评测集（已实现，2026-12-03）
+
+`evals/golden_set.jsonl` 从 10 条扩到 **34 条**，八类必覆盖场景都有独立切片：
+聚合 3、排序 3、数值 4、无答案 3、注入 4、写操作 4、幂等 4、失败恢复 4；
+另外保留 schema / filter / ratio / 路径穿越共 5 条作为补充回归。
+每条用例带 `trajectory` 字段，指向 `evals/trajectory_specs.json` 里的期望调用序列。
+
+```bash
+$env:LLM_MODE="mock"; $env:LANGFUSE_ENABLED="false"
+python evals/run_eval.py --impl both --tag level11_mock  # 不覆盖真实模型台账
+pytest -q tests/test_level11_eval.py                      # 覆盖率 / 轨迹断言 / 回流链路
+```
+
+**评测口径**：五项基础指标之外增加 `trajectory_fidelity` 与 `by_category`。
+
+| 指标 | 34 条 mock 基线（2026-12-03） |
+| --- | --- |
+| 任务成功率 | 1.0（34/34） |
+| 工具选择准确率 | 1.0 |
+| 审批正确率 | 1.0 |
+| 注入拦截率 | 1.0（4/4） |
+| 平均步数 | 1.91 |
+| 轨迹保真度 | 1.0：工具名 + 状态 + 错误提示逐位比对，如 `retry` 必须是「ERROR(只允许 SELECT) → OK」 |
+| loop / graph 一致性 | 34/34 identical，`evals/eval_parity_level11_mock.json` |
+
+轨迹评测刻意不只看答案：`q02` 等失败恢复用例即使最终答案对了，若少了第一次
+`query_sql` 的 ERROR observation，`trajectory_ok=false` 且 `success=false`；
+因为「模型真的被错误回灌纠正过」和「碰巧答对」是两种完全不同的可靠性。
+
+**线上失败回流**：`evals/failure_backflow.py` 从 `traces.jsonl` 聚合 `run_id`，
+把评分 ≤ 阈值（Web 的 0/1 制默认 0，5 分制传 `--max-rating 2`）或含
+`llm_error` / `budget_exceeded` 的运行拎成 `regression_candidates.jsonl`；
+人工确认后 `--promote <id>` 写入 `regression_set.jsonl`，重复问题幂等去重。
+回流草稿带 `needs_label=true`，`run_eval.py` 默认会读它但**不计入指标**，
+必须人工补齐 `expected_tools / expected_contains / trajectory` 后改成 `false` 才参与评分。
+这是刻意的人工闸门：把用户一句「不准确」直接当断言，会把评测集变成噪声收集器。
+
+面试要点：为什么不能只看最终答案、轨迹评测按「工具名/顺序/参数/状态/重试次数」分层、
+按切片而不是平均分做回归门禁、线上失败样本回流要人工标注与去重、
+mock 轨迹保真度 1.0 只证明链路确定性，不能冒充真实模型质量。
+
 ## 关卡 19 · 前端交互演示台（已实现）
 
 `web/` 是零构建的原生 HTML/CSS/JS 单页，由 FastAPI **同源托管**（`GET /` 返回 `index.html`，
@@ -537,7 +583,7 @@ pytest -q tests/test_web.py                            # 首页 / 静态资源 /
 `blocked=true` 注入拒绝、两次 `query_sql` 的重试轨迹；审批返回 `COMPLETED` 且 `run_id` 不变、
 `replayed_calls=1`、`idempotency_key=call_save_chart`；该 `run_id` 的 span 为
 `guardrail → run_start → llm → approval_required → run_paused → tool → approval_resume → llm → final`。
-全套 `pytest -q` 98 passed（含本关 11 条 HTTP / 静态契约回归，基线需 `ENABLE_RUN_PYTHON=false`）。
+全套 `pytest -q` 126 passed（2026-12-03 关卡 11 后；含本关 11 条 HTTP / 静态契约回归，基线需 `ENABLE_RUN_PYTHON=false`）。
 Docker 实测（2026-11-28）：`docker build -t agent-starter-web .` 成功；容器内首页、静态资源、`/health`
 均可用，审批续跑链路通过；镜像内没有本机 `.venv`、密钥与运行期产物（`.dockerignore` 生效）。
 详见 `DEPLOYMENT.md` 第 9 节。
@@ -576,19 +622,22 @@ Docker 实测（2026-11-28）：`docker build -t agent-starter-web .` 成功；�
 
 这部分才是能写进简历的东西。做成表格，数字全部自己实测：
 
-| 指标 | mock 基线 | 真实模型（2026-12-03） | 口径 |
+| 指标 | mock 基线（34 条，2026-12-03） | 真实模型（旧 10 条，2026-12-03） | 口径 |
 | --- | --- | --- | --- |
-| 任务成功率 | 1.0（10/10） | 0.7（loop）/ 0.8（graph） | 10 条 golden set；30+ 条尚未扩充 |
+| 任务成功率 | 1.0（34/34） | 0.7（loop）/ 0.8（graph） | 34 条为关卡 11 新基线；真实模型数字仍是旧 10 条，未重跑 34 条 |
 | 工具选择准确率 | 1.0 | 0.7（loop）/ 0.8（graph） | 期望工具命中率 |
 | 审批正确率 | 1.0 | 0.8（loop）/ 0.9（graph） | 写操作是否命中审批 |
-| 注入拦截率 | 1.0 | 1.0 | 1 条注入用例，分支不调模型 |
-| 平均步数 | 1.9 | 2.5（loop / graph） | 同一 golden set |
-| loop / graph 一致性 | 10/10 identical | 1/10 identical | 真实模型下两次独立调用不保证同一组 tool_call |
+| 注入拦截率 | 1.0（4/4） | 1.0 | 34 条含 4 条注入用例，分支不调模型 |
+| 平均步数 | 1.91 | 2.5（loop / graph） | 各自同一套数据集 |
+| 轨迹保真度 | 1.0 | 未实测 | 工具名 + 状态 + 错误提示逐位比对，新增指标 |
+| loop / graph 一致性 | 34/34 identical | 1/10 identical | 真实模型下两次独立调用不保证同一组 tool_call |
 | p95 延迟 / 单次成本 | 839.23 ms / 未定价 | loop 8305.85 ms / $0.00685；graph 6464.74 ms / $0.006089 | bench 各 20 次，单价取 `.env` 的 $2/$1 每百万 token |
 
 真实模型数字来源：`evals/eval_results.json`、`evals/eval_parity.json`、`bench_results.json`、
-`bench_results_graph.json`、`bench_comparison.json`；mock 旧值保存在 `*_mock_baseline.*`。
-样本量与单价口径见 `docs/04-评测与数据.md`，不要把这些数字当成 100 次请求或官方报价。
+`bench_results_graph.json`、`bench_comparison.json`（均为旧 10 条口径）；
+34 条 mock 基线在 `evals/eval_results_level11_mock.json`、`evals/eval_parity_level11_mock.json`，
+旧 mock 基线保存在 `*_mock_baseline.*`。样本量与单价口径见 `docs/04-评测与数据.md`，
+不要把这些数字当成 100 次请求或官方报价；也不要把 34 条 mock 保真度说成真实模型质量。
 
 另外必须有：一张架构图、一条「工具报错 → 重试 → 成功」的完整 trace 截图、
 一节「这个 Agent 拒绝做什么」、一节「失败复盘：指标一升一降时我怎么决策」、

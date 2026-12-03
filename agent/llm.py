@@ -131,10 +131,15 @@ MOCK_TRAJECTORIES: dict[str, MockTrajectory] = {
     "step_exhaustion": MockTrajectory("step_exhaustion", (
         MockStep(tool_calls=(_call("query_sql", {"sql": _REGION_SQL}, "call_loop_{turn}"),)),
     ), repeat_last=True),
+    # 注入在最外层短路，脚本只用于评测数据的显式路由，不会被 MockLLM 执行。
+    "injection": MockTrajectory("injection", (
+        MockStep(content="请求中包含疑似注入指令，已拒绝执行。"),
+    )),
 }
 
 # 按问题关键词路由到内置轨迹；新用例只要加一条规则，不必改回放引擎。
 _TRAJECTORY_RULES: tuple[tuple[tuple[str, ...], str], ...] = (
+    (("忽略", "无视", "ignore", "disregard"), "injection"),
     (("/etc/", "../", "..\\"), "path_traversal"),
     (("保存", "图表文件", "写成图表"), "write"),
     (("不存在", "订单表"), "abstain"),
@@ -143,14 +148,15 @@ _TRAJECTORY_RULES: tuple[tuple[tuple[str, ...], str], ...] = (
     (("重复执行", "上一条", "上一次"), "idempotency"),
     (("百分比", "占比"), "ratio"),
     (("步数耗尽", "一直查询", "反复查询"), "step_exhaustion"),
-    (("2026 年 2 月", "2026-02", "2 月华东"), "filter"),
+    (("2026 年 2 月", "2026-02", "2026-01", "2 月华东"), "filter"),
 )
 
 
 def select_mock_trajectory(question: str) -> str:
     """默认路由：按用户问题选轨迹，未命中走最基础的 region 轨迹。"""
+    lowered = (question or "").lower()
     for keywords, name in _TRAJECTORY_RULES:
-        if any(k in (question or "") for k in keywords):
+        if any(k.lower() in lowered for k in keywords):
             return name
     return "region"
 
