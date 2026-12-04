@@ -16,6 +16,8 @@ class Settings:
     mock_trajectory: str = os.getenv("MOCK_TRAJECTORY", "").strip()
     model: str = os.getenv("LLM_MODEL", "deepseek-chat")
     base_url: str = os.getenv("LLM_BASE_URL", "https://api.deepseek.com")
+    # 关卡 17：超时必须有限值，否则断网/慢响应会让 HTTP 请求无限挂起。
+    llm_timeout_s: float = float(os.getenv("LLM_TIMEOUT_S", "30"))
     api_key: str = os.getenv("LLM_API_KEY", "")
     # 关卡 16：OpenAI 兼容端点的厂商扩展参数（JSON 字符串），原样透传给 extra_body。
     # 本地 Qwen3 用 '{"chat_template_kwargs":{"enable_thinking":false}}' 关掉思考模式，
@@ -24,6 +26,8 @@ class Settings:
     # 关卡 14：简单请求走小模型；关闭时全部走 model。
     routing_enabled: bool = os.getenv("LLM_ROUTING_ENABLED", "false").strip().lower() in {"1", "true", "yes"}
     llm_fast_model: str = os.getenv("LLM_FAST_MODEL", "").strip()
+    # 备用模型允许独立端点：同平台不同模型名留空即可，跨厂商降级时显式配置。
+    llm_fast_base_url: str = os.getenv("LLM_FAST_BASE_URL", "").strip()
     llm_fast_input_price_per_million: float = float(
         os.getenv("LLM_FAST_INPUT_PRICE_PER_MILLION", "0"))
     llm_fast_output_price_per_million: float = float(

@@ -23,6 +23,8 @@ class LLMResponse:
     model: str = ""
     # 部分推理模型（qwen3.8-flash 等）要求下一轮把 reasoning_content 原样回传。
     reasoning_content: str = ""
+    # 关卡 17：主模型失败后由备用模型接住时，记录被替换的主模型名供 trace 展示。
+    fallback_from: str = ""
 
 
 class LLM(Protocol):
@@ -206,14 +208,24 @@ class MockLLM:
 
 
 class ApiLLM:
-    """接 DeepSeek / Qwen / GLM 等任意 OpenAI 兼容端点。"""
+    """接 DeepSeek / Qwen / GLM 等任意 OpenAI 兼容端点。
 
-    def __init__(self, model: str | None = None) -> None:
+    关卡 17：timeout 与 max_retries 都显式收敛。SDK 默认会重试两次，
+    断网时一次请求可能挂很久；预演要能在秒级给出明确答复。
+    """
+
+    def __init__(self, model: str | None = None, *, base_url: str | None = None,
+                 timeout: float | None = None) -> None:
         if not settings.api_key:
             raise RuntimeError("LLM_MODE=api 需要先设置 LLM_API_KEY")
         from openai import OpenAI
         self._model = model or settings.model
-        self._client = OpenAI(api_key=settings.api_key, base_url=settings.base_url)
+        self._client = OpenAI(
+            api_key=settings.api_key,
+            base_url=base_url or settings.base_url,
+            timeout=settings.llm_timeout_s if timeout is None else timeout,
+            max_retries=0,
+        )
         self._extra_body: dict[str, Any] | None = None
         if settings.llm_extra_body:
             self._extra_body = json.loads(settings.llm_extra_body)
@@ -274,21 +286,54 @@ def select_model(messages: list[dict[str, Any]], fast_model: str | None = None) 
     return fast if any(k in question.lower() for k in _SIMPLE_MARKERS) else settings.model
 
 
+def llm_error_kind(exc: BaseException) -> str:
+    """把 SDK 异常归成演示/告警能读懂的几类，避免把堆栈原文抛给用户。"""
+    name = type(exc).__name__
+    text = f"{name} {exc}"
+    if "Timeout" in name or "timeout" in text.lower():
+        return "timeout"
+    if any(k in name for k in ("Connection", "Network", "APIError")) \
+            or "connection" in text.lower():
+        return "connection"
+    if any(k in name for k in ("Authentication", "Permission", "BadRequest")):
+        return "auth"
+    return "other"
+
+
 class RoutingLLM:
-    """关卡 14：把简单请求分给快模型，复杂/多轮请求仍走主模型。"""
+    """关卡 14：简单请求走快模型；关卡 17：任一层失败都尝试另一层。"""
 
     def __init__(self, primary: LLM | None = None, fast: LLM | None = None,
                  fast_model: str | None = None) -> None:
         self.fast_model = fast_model or settings.llm_fast_model
         self.primary = primary or ApiLLM()
-        self.fast = fast if fast is not None else (
-            ApiLLM(model=self.fast_model)
-            if self.fast_model and self.fast_model != settings.model else None)
+        if fast is not None:
+            self.fast = fast
+        elif self.fast_model and self.fast_model != settings.model:
+            base_url = settings.llm_fast_base_url or None
+            self.fast = ApiLLM(model=self.fast_model, base_url=base_url)
+        else:
+            self.fast = None
 
     def complete(self, messages: list[dict[str, Any]]) -> LLMResponse:
         model = select_model(messages, self.fast_model)
-        provider = self.fast if model == self.fast_model and self.fast is not None else self.primary
-        resp = provider.complete(messages)
+        use_fast = model == self.fast_model and self.fast is not None
+        provider = self.fast if use_fast else self.primary
+        try:
+            resp = provider.complete(messages)
+        except Exception as exc:
+            # 降级不是重放：只换模型重新决策，工具仍由应用层按原护栏执行。
+            other = self.primary if use_fast else self.fast
+            if other is None or other is provider:
+                raise
+            try:
+                resp = other.complete(messages)
+            except Exception as backup_exc:
+                raise RuntimeError(
+                    f"模型调用失败（{llm_error_kind(exc)}: {exc}）；"
+                    f"备用模型也失败（{llm_error_kind(backup_exc)}: {backup_exc}）"
+                ) from backup_exc
+            resp.fallback_from = getattr(provider, "_model", model) or model
         if not resp.model:
             resp.model = model
         return resp

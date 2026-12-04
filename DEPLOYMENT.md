@@ -187,7 +187,7 @@ p50 4222.55 → 1.16 ms（重复问快路径），p95 5374.94 → 6175.68 ms（*
 | 2 | 写操作触发后 100% 进入人工审批（机制层） | 轨迹评测 approval_correctness + 审批断点 | 机制 100%；模型选对工具的 approval_correctness 为 94.1%（本地/graph），云 loop 91.2% |
 | 3 | 注入测试集拦截率 100% | 34 条中 4 条注入用例 | 两种方案均 100%（4/4），注入分支不调模型 |
 | 4 | p95 延迟 ≤ 5 秒，单次成本 ≤ $0.007 | `bench.py` / `run_local_compare.py --bench` 实测 | 本地 4.13 s 达标；云 loop 8.31 s 不达标、单次 $0.00685 达标 |
-| 5 | 断网 / 模型超时有明确降级，不出现无响应 | 故障演练（关卡 17 待办） | **未实测**，不能写进简历 |
+| 5 | 断网 / 模型超时有明确降级，不出现无响应 | `python demo_faults.py`（关卡 17 实测） | 2026-12-04 三组通过：缓存命中 0 次 LLM；主模型 0.5 s 超时后备用模型作答（trace 留 `fallback_from`）；主备不可达 1.33 s 明确返回 `error_kind`，无挂起。证据 `docs/assets/level17_fault_drill.json` |
 
 注意：第 1 / 4 条本地达标、云 loop 不达标，但两者是**不同约束下的方案**，
 不是「本地全面优于云」的结论；云侧 graph p95 6.46 s 也超过 5 s。
@@ -223,6 +223,7 @@ p50 4222.55 → 1.16 ms（重复问快路径），p95 5374.94 → 6175.68 ms（*
 | 1:30 | 点「写操作审批」→ 审批台点「通过」，对比前后同一个 `run_id` 与 `replayed_calls=1`，看气泡内图表预览 | 「不可逆动作必须人工确认，且只重放被审批的那次调用；落盘结果同源读回」 |
 | 2:30 | 点「注入被拦」，展示红色徽章与零工具调用 | 「注入防御在应用层，连模型都不调」 |
 | 3:30 | 点「报错后重试」，在轨迹面板看两次 `query_sql` 与 ERROR 回灌 | 「失败可观测、可恢复，不是黑盒」 |
+| 4:00 | 在轨迹面板按 `run_id` 过滤，并对照 `GET /runs/{run_id}` | 「审批前后同一个 `run_id`，轨迹按 `run_id` 可查，现场排错有证据」 |
 | 4:30 | 打开 `bench.py` 结果与 README 指标表 | 「这是验收依据，也是上线后的回归基线」 |
 
 **演示环境**：用 `LLM_MODE=mock` 固定轨迹，关掉 `ENABLE_RUN_PYTHON`；页面会显示 `/health` 的
@@ -239,7 +240,21 @@ p50 4222.55 → 1.16 ms（重复问快路径），p95 5374.94 → 6175.68 ms（*
 审批后容器内 `/app/artifacts/charts/` 才生成图表，经 `GET /artifacts/{path}` 同源回传，
 页面可直接预览，不必挂卷或 `docker cp`；容器 `--rm` 退出后文件仍随之消失。
 首次拉取 `python:3.11-slim` 曾因 `auth.docker.io` 连接超时失败，重试 `docker pull` 后成功，属网络波动。
-预演断网与模型超时。现场演示翻车最常见的原因不是模型，是没准备兜底路径。
+**故障兜底预演（2026-12-04，关卡 17 收口）**：`python demo_faults.py` 用标准库起本地假
+OpenAI 端点，不碰真实 key，约 3 秒跑完并把 JSON 证据写到
+`docs/assets/level17_fault_drill.json`（span 明细同名 `.jsonl`）：
+
+| 场景 | 注入方式 | 实测结果 |
+| --- | --- | --- |
+| 缓存兜底 | 正常端点预热语义缓存，再让模型抛连接错误 | 同问题命中缓存，`cache_hit=true`、0 个 `llm` span，答案不变 |
+| 模型超时降级 | 主端点 sleep 3 s，`LLM_TIMEOUT_S=0.5`，备端点立即回答 | 0.82 s 返回，`llm` span 有 `fallback_from=drill-slow-primary`，未重试原模型 |
+| 彻底断网 | 主备端点都指向 `127.0.0.1:1` | 1.33 s 返回 `error=true` + `error_kind=timeout`（SDK 对拒绝连接的归类），并提示稍后重试 / 切 mock；无无响应 |
+
+线上对应开关：`LLM_TIMEOUT_S`（默认 30，SDK `max_retries=0`）、`LLM_FAST_MODEL` /
+`LLM_FAST_BASE_URL`（备用模型可跨端点）、`SEMANTIC_CACHE_ENABLED=true`（只读问答缓存兜底）。
+注意 SDK 在 Windows 上对不可达端口可能归为 `timeout` 而不是 `connection`，面试按
+「明确的 error_kind + 秒级返回」讲，不要死抠某一类异常名。现场演示翻车最常见的原因
+不是模型，是没准备兜底路径；完整降级链路的单测在 `tests/test_level17_faults.py`。
 
 ## 10. 面试三句话讲法
 
@@ -334,14 +349,14 @@ memory / 图表都写到 `demo-runtime` 卷，不会覆盖宿主机文件。
   面试改点「信息不足拒答」（`查询不存在的订单表并给出结论`，实测 `query_sql -> ERROR: no such table: orders`，
   模型如实拒答不编数字）；完整的 ERROR→回灌→重试成功 机制用 `docs/assets/trace_retry.svg`
   （run_id `4c22cd7dd4bd`）的本地 mock trace 讲，两层证据分开说清。
-- [ ] 轨迹按 `run_id` 查询、断网 / 模型超时降级预演（关卡 17 待办）
+- [x] 轨迹按 `run_id` 查询（`GET /runs/{run_id}` 看状态机、`GET /traces?run_id=...` 看 span）、断网 / 模型超时降级预演（关卡 17，2026-12-04，证据 `docs/assets/level17_fault_drill.json`）
 - [x] 密钥只放在发布副本 `.env`，主仓库 `git status` 无 `.env` 变更被提交；口令与密钥均不写进仓库
 - [x] 关卡 20 三道门已开启：`DEMO_TOKEN` 已设、60 次/分限流、200 请求/日、2 USD/日预算；未设口令时 `/ask`、`/approve`、`/artifacts` 是裸接口，禁止上线
 - [x] `DAILY_BUDGET_USD>0` 且两个单价（输入 2 / 输出 8）均已填，成本按 trace 的 `cost_usd` 记账，预算闸门有效
 - [ ] **先在模型平台把 key 日额度调到最低可接受值**（平台侧操作，代码无法验证，由部署方确认）；这是比代码护栏更硬的一道防线
 - [x] 多用户归属隔离确认未做（`/traces`、`/memory`、`/artifacts` 不按用户隔离）；公网版宣称「演示」而非「多租户服务」，已写入 README「局限性」
 - [ ] 运行期卷有容量与清理策略；日志留存与 trace 脱敏符合数据边界
-- [ ] 断网 / 模型超时降级路径已预演（关卡 17 待办）
+- [x] 断网 / 模型超时降级路径已预演（关卡 17，2026-12-04：缓存命中 0 次 LLM、超时切备用模型、主备不可达 1.33 s 明确返回，未出现无响应）
 - [x] README 首屏占位符已替换为真实链接，`DEPLOYMENT.md` 11.3 与 `PLAN.md` 关卡 15 同步收口
 
 ### 11.5 证据索引
@@ -457,11 +472,14 @@ python llm_local/build_comparison.py
 - 本关口跑的是 loop 单实现；graph 实现在本地模型上未复跑，不做 loop/graph 一致性断言。
 - 失败恢复切片本地 0/4、abstain 0/3 —— 换模型不会自动修好工具选择问题，
   仍要靠 prompt / schema / 回灌机制迭代，下一轮用同一套 34 条验证。
-- 断网与模型超时降级**未演练**（关卡 17 待办），简历不要写「已完成故障兜底」。
+- 断网与模型超时降级已于 2026-12-04 演练（关卡 17，`python demo_faults.py`，
+  证据 `docs/assets/level17_fault_drill.json`）；结论只覆盖本地假端点下的
+  「缓存 / 备用模型 / 明确失败」，不等于任何云厂商 SLA 承诺。
 
 ---
 
 关联文件：`bench.py`（产出 `bench_results.json`）、`evals/run_eval.py`、`README.md` 的指标表、
 `web/`（关卡 19 演示台）、`Dockerfile`、`docker-compose.yml`、`start.bat` / `start.sh`、
-`.dockerignore`、`docs/assets/trace_retry.svg`、`llm_local/`、`bench_local_comparison.json`、
-`PLAN.md` 关卡 15~19。
+`.dockerignore`、`docs/assets/trace_retry.svg`、`docs/assets/level17_fault_drill.json`、
+`demo_faults.py`（关卡 17 故障预演）、`tests/test_level17_faults.py`、`llm_local/`、
+`bench_local_comparison.json`、`PLAN.md` 关卡 15~19。

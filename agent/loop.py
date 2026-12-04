@@ -23,6 +23,7 @@ from .cache import SemanticAnswerCache, cache_for, cached_result
 from .checkpoint import CheckpointStore
 from .config import settings
 from .guardrails import Budget, GuardrailViolation, detect_prompt_injection
+from .llm import llm_error_kind
 from .memory import MemoryContext, context_span_fields
 from .trace import Trace
 
@@ -139,9 +140,12 @@ def _drive(ctx: _LoopContext, llm, executor, *,
             try:
                 resp = llm.complete(_messages_for_llm(ctx))
             except Exception as exc:
-                ctx.trace.span("llm_error", error=str(exc),
+                kind = llm_error_kind(exc)
+                ctx.trace.span("llm_error", error=str(exc), error_kind=kind,
                                latency_ms=round((time.perf_counter() - started) * 1000, 2))
-                return {"answer": f"模型调用失败：{exc}", "error": True, **ctx.base()}
+                hint = "可稍后重试，或切到 LLM_MODE=mock 继续演示；本轮未执行任何写操作。"
+                return {"answer": f"模型调用失败（{kind}）：{exc}。{hint}",
+                        "error": True, "error_kind": kind, **ctx.base()}
             ctx.llm_calls += 1
             llm_latency_ms = round((time.perf_counter() - started) * 1000, 2)
 
@@ -156,6 +160,7 @@ def _drive(ctx: _LoopContext, llm, executor, *,
                            output_tokens=resp.output_tokens,
                            tool_calls=[c["name"] for c in resp.tool_calls],
                            model=getattr(resp, "model", ""),
+                           fallback_from=getattr(resp, "fallback_from", ""),
                            latency_ms=llm_latency_ms)
 
             if not resp.tool_calls:

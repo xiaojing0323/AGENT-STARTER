@@ -739,6 +739,14 @@ curl.exe http://localhost:8000/health   # Windows PowerShell；Linux/macOS 用 c
 docker compose down           # 停止；加 -v 可清掉运行期命名卷
 ```
 
+### 关卡 17 · 五分钟演示与故障兜底
+
+五分钟脚本（四步场景 + 轨迹按 `run_id` 回查）在 `DEPLOYMENT.md` 第 9 节；
+故障兜底可现场复演：`python demo_faults.py`，约 3 秒跑出缓存兜底 / 超时切备用模型 /
+彻底断网明确失败三组证据（`docs/assets/level17_fault_drill.json`）。
+线上开关是 `LLM_TIMEOUT_S`、`LLM_FAST_MODEL` / `LLM_FAST_BASE_URL` 与
+`SEMANTIC_CACHE_ENABLED`；默认关闭缓存，避免评测命中历史答案。
+
 镜像以非 root 用户运行，`.env` / `.git` / 本机运行期产物被 `.dockerignore` 排除；
 容器里的 trace / checkpoint / memory / 图表统一写到命名卷 `demo-runtime`，由 Compose 注入路径。
 启动脚本会轮询 `/health`，最多等 30 秒，失败时提示 `docker compose logs -f app`。
@@ -882,7 +890,7 @@ Compose 用 `${VAR:-default}` 插值：没有 `.env` 时默认 mock，零 API ke
 - [x] `bench_results.json` 接真实模型重跑过，能说清单次成本、p95、token 三个数的口径（2026-12-03，见 `bench_comparison.json` 与 `docs/04-评测与数据.md`）
 - [x] 语义缓存 + 模型分级路由落地，给出 before/after 表并标清 SSE 为主动取舍（2026-12-03）
 - [x] 云 API 与本地量化模型的**质量 / 延迟 / 成本三方对照**（关卡 16，2026-12-03 实测；本地 p95 4.13 s、严格成功率 38.2%、显存峰值 5.85 GiB、单卡约 0.61 req/s，见 `bench_local_comparison.json` 与 `DEPLOYMENT.md` 第 12 节）
-- [x] 一条命令启动：`docker compose up --build` / `start.bat` / `./start.sh`（关卡 15；断网与模型超时预演仍待关卡 17）
+- [x] 一条命令启动：`docker compose up --build` / `start.bat` / `./start.sh`，五分钟演示脚本、断网与模型超时降级预演均已完成（关卡 15/17，2026-12-04，证据 `docs/assets/level17_fault_drill.json`）
 - [x] 同源托管的 Web 演示页：四步场景可点、审批前后 `run_id` 一致、轨迹按 `run_id` 可查（关卡 19）
 - [x] 可公网访问的 Demo 链接并替换 README 首屏（关卡 15，2026-12-03 已上线；公网实测 `/health`、首页 200、无口令 401、真实模型问答返回 `run_id`）
 - [ ] 需求边界、验收标准、变更控制写清楚，两个 STAR 故事按「约束 → 交付 → 成本 → 验收」讲（关卡 18）
@@ -904,6 +912,7 @@ Compose 用 `${VAR:-default}` 插值：没有 `.env` 时默认 mock，零 API ke
 9. 成本翻倍、p95 变高时，从 trace 的哪一段开始定位？
 10. 为什么选这个框架？换模型或换框架要改多少代码？
 11. Web 演示页为什么只做状态投影、不做 SSE？（前端不承载护栏、同源托管 vs CORS、审批跨两次请求）
+12. 现场断网或模型超时怎么兜底？（缓存 → 备用模型 → 明确 `error_kind`，`LLM_TIMEOUT_S` 防挂死，trace 留 `fallback_from`）
 
 **中小厂加问（比上面 11 条更容易被问到）**
 

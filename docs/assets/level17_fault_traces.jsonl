@@ -1,0 +1,14 @@
+{"ts_ms": 1095.31, "run_id": "b44d592f9af2", "span": "guardrail", "event": "prompt_injection_check", "blocked": false, "latency_ms": 1095.31}
+{"ts_ms": 1096.31, "run_id": "b44d592f9af2", "span": "run_start", "question": "sales 表有哪些列", "impl": "loop", "latency_ms": 1.0}
+{"ts_ms": 1456.66, "run_id": "b44d592f9af2", "span": "llm", "input_tokens": 32, "output_tokens": 24, "tool_calls": [], "model": "drill-ok", "fallback_from": "", "latency_ms": 359.85, "input_cost_usd": 6.4e-05, "output_cost_usd": 0.000192, "cost_usd": 0.000256, "cost_priced": true}
+{"ts_ms": 1457.42, "run_id": "b44d592f9af2", "span": "final", "answer": "降级端点答复：sales 表有 month / region / product / amount 四列。", "latency_ms": 1457.42}
+{"ts_ms": 0.1, "run_id": "c5b9ed8d64f7", "span": "guardrail", "event": "prompt_injection_check", "blocked": false, "latency_ms": 0.1}
+{"ts_ms": 0.92, "run_id": "c5b9ed8d64f7", "span": "run_start", "question": "sales 表有哪些列", "impl": "loop", "latency_ms": 0.82}
+{"ts_ms": 1.38, "run_id": "c5b9ed8d64f7", "span": "cache_hit", "impl": "loop", "similarity": 1.0, "cached_question": "sales 表有哪些列", "hits": 1, "latency_ms": 0.46}
+{"ts_ms": 0.13, "run_id": "50b2124c7d24", "span": "guardrail", "event": "prompt_injection_check", "blocked": false, "latency_ms": 0.13}
+{"ts_ms": 1.16, "run_id": "50b2124c7d24", "span": "run_start", "question": "按区域汇总销售额", "impl": "loop", "latency_ms": 1.03}
+{"ts_ms": 520.35, "run_id": "50b2124c7d24", "span": "llm", "input_tokens": 32, "output_tokens": 24, "tool_calls": [], "model": "drill-fast-backup", "fallback_from": "drill-slow-primary", "latency_ms": 518.53, "input_cost_usd": 6.4e-05, "output_cost_usd": 0.000192, "cost_usd": 0.000256, "cost_priced": true}
+{"ts_ms": 521.04, "run_id": "50b2124c7d24", "span": "final", "answer": "降级端点答复：sales 表有 month / region / product / amount 四列。", "latency_ms": 521.04}
+{"ts_ms": 0.07, "run_id": "fcb49126a87f", "span": "guardrail", "event": "prompt_injection_check", "blocked": false, "latency_ms": 0.07}
+{"ts_ms": 0.83, "run_id": "fcb49126a87f", "span": "run_start", "question": "按区域汇总销售额", "impl": "loop", "latency_ms": 0.76}
+{"ts_ms": 1019.91, "run_id": "fcb49126a87f", "span": "llm_error", "error": "模型调用失败（timeout: Request timed out.）；备用模型也失败（timeout: Request timed out.）", "error_kind": "timeout", "latency_ms": 1018.66}

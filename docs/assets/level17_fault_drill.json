@@ -1,0 +1,58 @@
+{
+  "generated_at": "2026-12-04T03:06:13.950679+00:00",
+  "timeout_s": 0.5,
+  "note": "本地假 OpenAI 端点；不访问真实模型，不消耗真实 key",
+  "scenarios": [
+    {
+      "name": "cache_fallback",
+      "expect": "断网重问命中缓存，answer 保留、零 llm span",
+      "run_id": "c5b9ed8d64f7",
+      "answer": "降级端点答复：sales 表有 month / region / product / amount 四列。",
+      "error": false,
+      "error_kind": "",
+      "cache_hit": true,
+      "fallback_from": "",
+      "spans": [
+        "guardrail",
+        "run_start",
+        "cache_hit"
+      ],
+      "elapsed_ms": 1.38
+    },
+    {
+      "name": "timeout_fallback",
+      "expect": "主模型 0.5s 超时后备用模型作答，trace 有 fallback_from",
+      "run_id": "50b2124c7d24",
+      "answer": "降级端点答复：sales 表有 month / region / product / amount 四列。",
+      "error": false,
+      "error_kind": "",
+      "cache_hit": false,
+      "fallback_from": "drill-slow-primary",
+      "spans": [
+        "guardrail",
+        "run_start",
+        "llm",
+        "final"
+      ],
+      "elapsed_ms": 521.04,
+      "wall_ms": 821.37
+    },
+    {
+      "name": "offline_explicit",
+      "expect": "主备均不可达，秒级返回明确 error_kind（SDK 表现可能是 timeout / connection）",
+      "run_id": "fcb49126a87f",
+      "answer": "模型调用失败（timeout）：模型调用失败（timeout: Request timed out.）；备用模型也失败（timeout: Request timed out.）。可稍后重试，或切到 LLM_MODE=mock 继续演示；本轮未执行任何写操作。",
+      "error": true,
+      "error_kind": "timeout",
+      "cache_hit": false,
+      "fallback_from": "",
+      "spans": [
+        "guardrail",
+        "run_start",
+        "llm_error"
+      ],
+      "elapsed_ms": 1019.91,
+      "wall_ms": 1328.96
+    }
+  ]
+}
