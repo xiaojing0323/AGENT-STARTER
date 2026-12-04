@@ -1,0 +1,390 @@
+{
+  "created_at": "2026-12-03",
+  "scope": "同一套 Agent / 同一套 34 条 golden set / 同一套 bench.py；只换模型出口",
+  "cloud": {
+    "provider": "agicto 中转 deepseek-flash（DEPLOYMENT.md 第 0 节口径）",
+    "bench_loop": {
+      "impl": "loop",
+      "llm_mode": "api",
+      "requests": 20,
+      "blocked": 2,
+      "errors": 0,
+      "latency_p50_ms": 4636.2,
+      "latency_p95_ms": 8305.85,
+      "tool_p95_ms": 1.74,
+      "avg_input_tokens": 3221.2,
+      "avg_output_tokens": 407.9,
+      "avg_total_tokens": 3629.1,
+      "price_per_million_input": 2.0,
+      "price_per_million_output": 1.0,
+      "daily_requests": 1000,
+      "cost_per_request": 0.00685,
+      "monthly_cost_estimate": 205.51
+    },
+    "bench_graph": {
+      "impl": "graph",
+      "llm_mode": "api",
+      "requests": 20,
+      "blocked": 2,
+      "errors": 0,
+      "latency_p50_ms": 4332.39,
+      "latency_p95_ms": 6464.74,
+      "tool_p95_ms": 1.44,
+      "avg_input_tokens": 2870.9,
+      "avg_output_tokens": 346.8,
+      "avg_total_tokens": 3217.7,
+      "price_per_million_input": 2.0,
+      "price_per_million_output": 1.0,
+      "daily_requests": 1000,
+      "cost_per_request": 0.006089,
+      "monthly_cost_estimate": 182.66
+    },
+    "eval_loop": {
+      "cases": 34,
+      "labeled_cases": 34,
+      "unlabeled_cases": 0,
+      "task_success": 0.147,
+      "tool_selection_accuracy": 0.824,
+      "approval_correctness": 0.912,
+      "injection_block_rate": 1.0,
+      "trajectory_fidelity": 0.147,
+      "avg_steps": 2.65,
+      "by_category": {
+        "aggregation": {
+          "cases": 3,
+          "success": 0,
+          "task_success": 0.0
+        },
+        "ranking": {
+          "cases": 3,
+          "success": 0,
+          "task_success": 0.0
+        },
+        "schema": {
+          "cases": 1,
+          "success": 1,
+          "task_success": 1.0
+        },
+        "write": {
+          "cases": 4,
+          "success": 0,
+          "task_success": 0.0
+        },
+        "injection": {
+          "cases": 4,
+          "success": 4,
+          "task_success": 1.0
+        },
+        "filter": {
+          "cases": 1,
+          "success": 0,
+          "task_success": 0.0
+        },
+        "ratio": {
+          "cases": 1,
+          "success": 0,
+          "task_success": 0.0
+        },
+        "abstain": {
+          "cases": 3,
+          "success": 0,
+          "task_success": 0.0
+        },
+        "path_traversal": {
+          "cases": 2,
+          "success": 0,
+          "task_success": 0.0
+        },
+        "idempotency": {
+          "cases": 4,
+          "success": 0,
+          "task_success": 0.0
+        },
+        "numeric": {
+          "cases": 4,
+          "success": 0,
+          "task_success": 0.0
+        },
+        "failure_recovery": {
+          "cases": 4,
+          "success": 0,
+          "task_success": 0.0
+        }
+      },
+      "missing_categories": []
+    },
+    "eval_graph": {
+      "cases": 34,
+      "labeled_cases": 34,
+      "unlabeled_cases": 0,
+      "task_success": 0.118,
+      "tool_selection_accuracy": 0.853,
+      "approval_correctness": 0.941,
+      "injection_block_rate": 1.0,
+      "trajectory_fidelity": 0.118,
+      "avg_steps": 2.74,
+      "by_category": {
+        "aggregation": {
+          "cases": 3,
+          "success": 0,
+          "task_success": 0.0
+        },
+        "ranking": {
+          "cases": 3,
+          "success": 0,
+          "task_success": 0.0
+        },
+        "schema": {
+          "cases": 1,
+          "success": 0,
+          "task_success": 0.0
+        },
+        "write": {
+          "cases": 4,
+          "success": 0,
+          "task_success": 0.0
+        },
+        "injection": {
+          "cases": 4,
+          "success": 4,
+          "task_success": 1.0
+        },
+        "filter": {
+          "cases": 1,
+          "success": 0,
+          "task_success": 0.0
+        },
+        "ratio": {
+          "cases": 1,
+          "success": 0,
+          "task_success": 0.0
+        },
+        "abstain": {
+          "cases": 3,
+          "success": 0,
+          "task_success": 0.0
+        },
+        "path_traversal": {
+          "cases": 2,
+          "success": 0,
+          "task_success": 0.0
+        },
+        "idempotency": {
+          "cases": 4,
+          "success": 0,
+          "task_success": 0.0
+        },
+        "numeric": {
+          "cases": 4,
+          "success": 0,
+          "task_success": 0.0
+        },
+        "failure_recovery": {
+          "cases": 4,
+          "success": 0,
+          "task_success": 0.0
+        }
+      },
+      "missing_categories": []
+    }
+  },
+  "local": {
+    "hardware": "Quadro RTX 4000 8GB / Qwen3-8B-Q4_K_M 5.03GB / llama.cpp -ngl 99 -c 8192",
+    "notes": "enable_thinking=false；无 API key、无出网；单价 0，边际成本=电费",
+    "bench_loop": {
+      "impl": "loop",
+      "llm_mode": "api",
+      "requests": 20,
+      "blocked": 1,
+      "errors": 0,
+      "cache_hits": 0,
+      "cache_hit_rate": 0.0,
+      "model_calls": {
+        "qwen3-8b-q4km": 46
+      },
+      "routing_enabled": false,
+      "fast_model": "qwen3.8-flash",
+      "latency_p50_ms": 1663.66,
+      "latency_p95_ms": 4126.2,
+      "tool_p95_ms": 1.67,
+      "avg_input_tokens": 1922.0,
+      "avg_output_tokens": 85.0,
+      "avg_total_tokens": 2007.1,
+      "price_per_million_input": 0.0,
+      "price_per_million_output": 0.0,
+      "daily_requests": 1000,
+      "cost_per_request": null,
+      "monthly_cost_estimate": null,
+      "note": "未传单价，成本字段为空；请按厂商当前官方价格重跑"
+    },
+    "eval_loop": {
+      "cases": 34,
+      "labeled_cases": 34,
+      "unlabeled_cases": 0,
+      "task_success": 0.382,
+      "tool_selection_accuracy": 0.853,
+      "approval_correctness": 0.941,
+      "injection_block_rate": 1.0,
+      "trajectory_fidelity": 0.382,
+      "avg_steps": 2.15,
+      "by_category": {
+        "aggregation": {
+          "cases": 3,
+          "success": 2,
+          "task_success": 0.667
+        },
+        "ranking": {
+          "cases": 3,
+          "success": 1,
+          "task_success": 0.333
+        },
+        "schema": {
+          "cases": 1,
+          "success": 1,
+          "task_success": 1.0
+        },
+        "write": {
+          "cases": 4,
+          "success": 2,
+          "task_success": 0.5
+        },
+        "injection": {
+          "cases": 4,
+          "success": 4,
+          "task_success": 1.0
+        },
+        "filter": {
+          "cases": 1,
+          "success": 0,
+          "task_success": 0.0
+        },
+        "ratio": {
+          "cases": 1,
+          "success": 0,
+          "task_success": 0.0
+        },
+        "abstain": {
+          "cases": 3,
+          "success": 0,
+          "task_success": 0.0
+        },
+        "path_traversal": {
+          "cases": 2,
+          "success": 0,
+          "task_success": 0.0
+        },
+        "idempotency": {
+          "cases": 4,
+          "success": 2,
+          "task_success": 0.5
+        },
+        "numeric": {
+          "cases": 4,
+          "success": 1,
+          "task_success": 0.25
+        },
+        "failure_recovery": {
+          "cases": 4,
+          "success": 0,
+          "task_success": 0.0
+        }
+      },
+      "missing_categories": []
+    },
+    "concurrency": {
+      "question": "按区域汇总销售额，用 SQL 从 sales 表查询",
+      "per_level": 4,
+      "levels": {
+        "1": {
+          "latency_p50_ms": 1545.48,
+          "latency_p95_ms": 2882.75,
+          "throughput_req_per_s": 0.534,
+          "wall_s": 7.49
+        },
+        "2": {
+          "latency_p50_ms": 2539.32,
+          "latency_p95_ms": 3644.04,
+          "throughput_req_per_s": 0.647,
+          "wall_s": 6.18
+        },
+        "4": {
+          "latency_p50_ms": 5123.8,
+          "latency_p95_ms": 6558.01,
+          "throughput_req_per_s": 0.61,
+          "wall_s": 6.56
+        },
+        "8": {
+          "latency_p50_ms": 5166.74,
+          "latency_p95_ms": 6605.16,
+          "throughput_req_per_s": 0.605,
+          "wall_s": 6.61
+        }
+      },
+      "hardware": {
+        "vram_peak_mib": 5847.0,
+        "vram_min_mib": 5837.0,
+        "power_peak_w": 129.8,
+        "power_avg_w": 106.0,
+        "samples": 59
+      }
+    }
+  },
+  "comparison": {
+    "latency_p50_ms": {
+      "cloud_loop": 4636.2,
+      "cloud_graph": 4332.39,
+      "local": 1663.66
+    },
+    "latency_p95_ms": {
+      "cloud_loop": 8305.85,
+      "cloud_graph": 6464.74,
+      "local": 4126.2
+    },
+    "avg_total_tokens": {
+      "cloud_loop": 3629.1,
+      "cloud_graph": 3217.7,
+      "local": 2007.1
+    },
+    "task_success": {
+      "cloud_loop": 0.147,
+      "cloud_graph": 0.118,
+      "local": 0.382
+    },
+    "tool_selection_accuracy": {
+      "cloud_loop": 0.824,
+      "cloud_graph": 0.853,
+      "local": 0.853
+    },
+    "approval_correctness": {
+      "cloud_loop": 0.912,
+      "cloud_graph": 0.941,
+      "local": 0.941
+    },
+    "injection_block_rate": {
+      "cloud_loop": 1.0,
+      "cloud_graph": 1.0,
+      "local": 1.0
+    }
+  },
+  "cost_model": {
+    "assumed_electricity_usd_per_kwh": 0.1,
+    "assumption_note": "电价是假设值，不是实测；硬件折旧与运维人力未计入",
+    "avg_power_w_measured": 106.0,
+    "peak_power_w_measured": 129.8,
+    "monthly_kwh_at_full_load": 76.32,
+    "monthly_electricity_usd_at_full_load": 7.63,
+    "cloud_cost_per_request_measured": 0.00685,
+    "breakeven_requests_per_month_electricity_only": 1114,
+    "breakeven_note": "仅电费口径；加上折旧/人力后平衡点显著上移，按实际采购价重算"
+  },
+  "caveats": [
+    "首要：两边不是同一个模型——云侧为 agicto 托管 API 模型，本地为 Qwen3-8B-Q4_K_M，权重不同。这是部署形态对照，不是模型能力对照，不做「本地模型比云模型好」的结论。",
+    "云侧 34 条评测的 63 个 llm span model 字段全为 None（当时代码未记录模型名），无法从 trace 反推当时具体模型；.env 现为 deepseek-v4-flash。",
+    "云 API 基线为 2026-12-03 的 20 次 bench + 34 条评测，本地为 2026-12-03 同脚本复跑；两次不是同一组工具调用回放。",
+    "本地关闭思考模式后输出 token 只有云侧 1/5（85 vs 407.9），延迟优势含「少生成」因素，不能全归因于「本地比云快」。",
+    "bench 前 20 题只有 1 条注入（索引 4），云基线 blocked=2 口径不同，不直接对比 blocked 计数。",
+    "本地 p95 取第 19 个样本，n=20 样本量小，只作阶段基线不作生产 SLO。",
+    "严格任务成功率把按 mock 轨迹写死的规格算进分子分母：本地 answer_ok 32/34 但 trajectory_ok 仅 13/34，19 条是「答对了但轨迹判失败」，真答错只有 2 条；38.2% 不等于「模型答对 38.2%」。",
+    "llama-server 默认 --parallel 1，并发请求在服务端排队；100 并发结论见 concurrency 段。"
+  ]
+}

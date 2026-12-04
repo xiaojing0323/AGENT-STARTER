@@ -17,6 +17,10 @@ class Settings:
     model: str = os.getenv("LLM_MODEL", "deepseek-chat")
     base_url: str = os.getenv("LLM_BASE_URL", "https://api.deepseek.com")
     api_key: str = os.getenv("LLM_API_KEY", "")
+    # 关卡 16：OpenAI 兼容端点的厂商扩展参数（JSON 字符串），原样透传给 extra_body。
+    # 本地 Qwen3 用 '{"chat_template_kwargs":{"enable_thinking":false}}' 关掉思考模式，
+    # 不设置时对云 API 零影响。
+    llm_extra_body: str = os.getenv("LLM_EXTRA_BODY", "").strip()
     # 关卡 14：简单请求走小模型；关闭时全部走 model。
     routing_enabled: bool = os.getenv("LLM_ROUTING_ENABLED", "false").strip().lower() in {"1", "true", "yes"}
     llm_fast_model: str = os.getenv("LLM_FAST_MODEL", "").strip()

@@ -214,15 +214,21 @@ class ApiLLM:
         from openai import OpenAI
         self._model = model or settings.model
         self._client = OpenAI(api_key=settings.api_key, base_url=settings.base_url)
+        self._extra_body: dict[str, Any] | None = None
+        if settings.llm_extra_body:
+            self._extra_body = json.loads(settings.llm_extra_body)
 
     def complete(self, messages: list[dict[str, Any]]) -> LLMResponse:
-        resp = self._client.chat.completions.create(
-            model=self._model,
-            messages=messages,
-            tools=[{"type": "function", "function": s} for s in TOOL_SCHEMAS],
-            tool_choice="auto",
-            temperature=0,
-        )
+        kwargs: dict[str, Any] = {
+            "model": self._model,
+            "messages": messages,
+            "tools": [{"type": "function", "function": s} for s in TOOL_SCHEMAS],
+            "tool_choice": "auto",
+            "temperature": 0,
+        }
+        if self._extra_body:
+            kwargs["extra_body"] = self._extra_body
+        resp = self._client.chat.completions.create(**kwargs)
         msg = resp.choices[0].message
         calls = [
             {

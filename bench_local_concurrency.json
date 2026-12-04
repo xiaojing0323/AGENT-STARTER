@@ -1,0 +1,37 @@
+{
+  "question": "按区域汇总销售额，用 SQL 从 sales 表查询",
+  "per_level": 4,
+  "levels": {
+    "1": {
+      "latency_p50_ms": 1545.48,
+      "latency_p95_ms": 2882.75,
+      "throughput_req_per_s": 0.534,
+      "wall_s": 7.49
+    },
+    "2": {
+      "latency_p50_ms": 2539.32,
+      "latency_p95_ms": 3644.04,
+      "throughput_req_per_s": 0.647,
+      "wall_s": 6.18
+    },
+    "4": {
+      "latency_p50_ms": 5123.8,
+      "latency_p95_ms": 6558.01,
+      "throughput_req_per_s": 0.61,
+      "wall_s": 6.56
+    },
+    "8": {
+      "latency_p50_ms": 5166.74,
+      "latency_p95_ms": 6605.16,
+      "throughput_req_per_s": 0.605,
+      "wall_s": 6.61
+    }
+  },
+  "hardware": {
+    "vram_peak_mib": 5847.0,
+    "vram_min_mib": 5837.0,
+    "power_peak_w": 129.8,
+    "power_avg_w": 106.0,
+    "samples": 59
+  }
+}

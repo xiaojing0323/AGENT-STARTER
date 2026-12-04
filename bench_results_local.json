@@ -1,0 +1,26 @@
+{
+  "impl": "loop",
+  "llm_mode": "api",
+  "requests": 20,
+  "blocked": 1,
+  "errors": 0,
+  "cache_hits": 0,
+  "cache_hit_rate": 0.0,
+  "model_calls": {
+    "qwen3-8b-q4km": 46
+  },
+  "routing_enabled": false,
+  "fast_model": "qwen3.8-flash",
+  "latency_p50_ms": 1663.66,
+  "latency_p95_ms": 4126.2,
+  "tool_p95_ms": 1.67,
+  "avg_input_tokens": 1922.0,
+  "avg_output_tokens": 85.0,
+  "avg_total_tokens": 2007.1,
+  "price_per_million_input": 0.0,
+  "price_per_million_output": 0.0,
+  "daily_requests": 1000,
+  "cost_per_request": null,
+  "monthly_cost_estimate": null,
+  "note": "未传单价，成本字段为空；请按厂商当前官方价格重跑"
+}
