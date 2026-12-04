@@ -9,6 +9,10 @@
 > 首页与 `/health` 匿名可达；调用 `/ask` 等接口需在页面右上角输入演示口令，**口令不写进仓库，演示时单独提供**。
 > **本地 Demo**：`docker compose up --build` 后打开 `http://localhost:8000/`（零 npm、零 API key，详见快速开始）。
 
+> **当前状态（2026-12-04 核对）**：全量 `pytest -q` **148 passed**（基线 `ENABLE_RUN_PYTHON=false`）。
+> 文中各关卡下的 60 / 96 / 129 / 136 passed 均为**当时阶段的历史快照**，不是当前总数；
+> 评测产物使用 2026-12-03 的 `deepseek-flash`（单价 2 / 1），当前本地 `.env` 已改为 `deepseek-v4-flash`（单价 2 / 8），重跑需重填口径。
+
 ## 场景选择
 
 用户用自然语言问一个关于 `sales` 表的问题，Agent 自主决定调用哪些工具完成：
@@ -155,7 +159,8 @@ flowchart TD
 
 ## 关卡 2 · 接真实模型（2026-12-03 已实测）
 
-`.env` 已切 `LLM_MODE=api`，模型为 `deepseek-flash`（agicto 中转，`temperature=0`）；
+2026-12-03 取证时 `.env` 为 `LLM_MODE=api`、`deepseek-flash`（agicto 中转，`temperature=0`）；
+当前本地 `.env` 已改为 `deepseek-v4-flash`（单价 2 / 8），历史产物口径不变，重跑要重新标注。
 重跑时显式 `LANGFUSE_ENABLED=false` 关掉旁路上报，避免网络波动混进延迟。
 
 ```bash
@@ -190,13 +195,13 @@ tool observation 数量推进，按用户问题关键词路由，或在 `MOCK_TR
 也可以用 `MockLLM(script=MockTrajectory(...))` 注入自定义脚本。
 
 ```bash
-python evals/run_eval.py                     # mock 模式跑完 10 条用例
+python evals/run_eval.py                     # mock 模式跑完 34 条用例
 pytest -q tests/test_mock_llm.py             # 重试 / 审批 / 步数耗尽回归
 $env:MOCK_TRAJECTORY="step_exhaustion"; $env:MAX_STEPS="3"; python demo.py "一直查询"
 ```
 
-实测：10/10 任务成功、工具选择 1.0、审批正确率 1.0、注入拦截 1.0、平均 1.9 步；
-全套测试 60 passed（含关卡 19 的 7 条 HTTP 回归）。基线测试假设 `ENABLE_RUN_PYTHON=false`，
+实测（关卡 3 阶段历史 10 条）：10/10 任务成功、工具选择 1.0、审批正确率 1.0、注入拦截 1.0、平均 1.9 步；
+全套测试 60 passed（含关卡 19 的 7 条 HTTP 回归，历史快照；当前全量 148 passed）。基线测试假设 `ENABLE_RUN_PYTHON=false`，
 若本地 `.env` 打开了该开关，两条沙箱默认配置用例需要先关掉再跑。
 
 面试要点：失败不直接抛异常，而是转成 observation 回灌让模型自纠；
@@ -328,7 +333,7 @@ curl localhost:8000/runs/<run_id>                    # COMPLETED
 ```
 
 Windows PowerShell 里把 `curl` 换成 `curl.exe`。全套 HTTP 回归见
-`pytest -q tests/test_approval.py`（10 条用例，不需要 API key）。
+`pytest -q tests/test_approval.py`（11 条用例，不需要 API key）。
 
 ### 断点里存什么
 
@@ -515,10 +520,10 @@ pytest -q tests/test_memory.py                              # 17 条单元 / HTT
 ### 实测（mock，估算 token）
 
 `python evals/run_context_eval.py --turns 50` 产出 `evals/context_budget.json`：
-50 轮长对话、每轮 3 条大块工具结果，**最大输入 2672 ≤ 上限 3276**、四块分区每轮均未越界、
+50 轮长对话、每轮 3 条大块工具结果，**最大输入 2672 ≤ 上限 3277**（`evals/context_budget.json` 的 `input_limit`）、四块分区每轮均未越界、
 只截内容不删消息，3 条 `tool` 响应与 `tool_call_id` 始终配对；朴素拼法（历史原文 + 完整工具结果全塞）峰值
 **22255**，分层后降约 **88%**；46 轮旧对话折进短期摘要，累计 300 次工具结果裁剪。
-全套 `pytest -q` **96 passed**（含本关 17 条）。数字来自 `estimate_tokens` 估算器，不是厂商计费 token。
+全套 `pytest -q` **96 passed**（关卡 9 阶段历史快照，含本关 17 条；当前全量 148 passed）。数字来自 `estimate_tokens` 估算器，不是厂商计费 token。
 
 ### 边界（面试如实讲）
 
@@ -601,7 +606,7 @@ pytest -q tests/test_mcp_server.py   # MCP 官方 Python SDK 的 stdio client �
 **实测**：Inspector `tools/list` 返回 3 个工具；`tools/call save_chart` 返回
 `status=NEEDS_APPROVAL`、`isError=false`，产物未落盘。`test_mcp_server.py` 的 3 条
 端到端用例覆盖发现、只读调用、SQL 护栏、超长 SQL / 路径穿越的入口拦截、审计与资源快照；
-全套 `pytest -q` 129 passed（关卡 12 后）。
+全套 `pytest -q` 129 passed（关卡 12 后历史快照；当前全量 148 passed）。
 
 面试要点：MCP 在 Agent 生态里的位置（开放的工具/上下文协议，不是 Agent 框架）、
 resources（被动只读上下文）与 tools（可执行动作、需要审批）的区别、
@@ -682,7 +687,7 @@ pytest -q tests/test_web.py                            # 首页 / 静态资源 /
 `blocked=true` 注入拒绝、两次 `query_sql` 的重试轨迹；审批返回 `COMPLETED` 且 `run_id` 不变、
 `replayed_calls=1`、`idempotency_key=call_save_chart`；该 `run_id` 的 span 为
 `guardrail → run_start → llm → approval_required → run_paused → tool → approval_resume → llm → final`。
-全套 `pytest -q` 129 passed（2026-12-03 关卡 12 后；含本关 11 条 HTTP / 静态契约回归，基线需 `ENABLE_RUN_PYTHON=false`）。
+全套 `pytest -q` 129 passed（2026-12-03 关卡 12 后历史快照；含本关 11 条 HTTP / 静态契约回归，基线需 `ENABLE_RUN_PYTHON=false`；当前全量 148 passed）。
 Docker 实测（2026-11-28）：`docker build -t agent-starter-web .` 成功；容器内首页、静态资源、`/health`
 均可用，审批续跑链路通过；镜像内没有本机 `.venv`、密钥与运行期产物（`.dockerignore` 生效）。
 详见 `DEPLOYMENT.md` 第 9 节。
@@ -727,6 +732,15 @@ Docker 实测（2026-11-28）：`docker build -t agent-starter-web .` 成功；�
 计数与预算全在进程内存，重启清零，多副本要换 Redis 等共享存储。
 `/traces`、`/memory`、`/artifacts` 仍不按用户归属隔离——完整版需要接登录与数据隔离（可作为下一关）。
 所以真正兜底的永远是平台侧 key 额度，代码护栏只是让误用不会立刻烧穿。
+
+## 关卡 18 · 需求到交付的叙述（已收口，2026-12-04）
+
+`docs/06-需求到交付.md` 是这一关的正文：8 分钟口述骨架、Must / Should / Cut 边界单、5 条量化验收、变更控制六机制、上线后防退化闭环、2 个交付向 STAR，以及「2 人 1 个月能不能上线」的排期 / 砍单 / 风险表。
+
+- **讲法**：`约束 → 边界 → 验收 → 变更 → 回归 → 故事 → 排期 → 收口`，八个词对应八段时间；不背稿，指着证据讲。
+- **结论**：2 人 × 4 周 = 20 人日可交「演示级 MVP + 私有化可跑」，不交多租户生产服务；最后才砍私有化对照，不砍 Must 清单与量化验收。
+- **收口**：成本降 52.5% 但 p95 升 14.9%，保留但默认关闭——指标好看不等于可以上线；坏数字留在 `bench_optimization_comparison.json` 里不删。
+- **证据**：`DEPLOYMENT.md` 第 0 节已回填工期 / 风险 / 降级方案；简历项目段按「约束 → 交付 → 成本 → 验收」写在 `docs/06-需求到交付.md` 第八节。
 
 ## 关卡 15 · 部署与文档（本地 Docker + 公网 Demo 已上线）
 
@@ -886,15 +900,15 @@ Compose 用 `${VAR:-default}` 插值：没有 `.env` 时默认 mock，零 API ke
 
 中小厂面试常像跟甲方谈项目，光有指标不够，还要能证明「东西交得出去」：
 
-- [x] `DEPLOYMENT.md` 填完：一页结论、三种部署形态对照、实测性能表、成本与盈亏平衡、并发估算方法、量化验收标准（2026-12-03；工期 / 降级方案仍待关卡 18/17）
+- [x] `DEPLOYMENT.md` 填完：一页结论、三种部署形态对照、实测性能表、成本与盈亏平衡、并发估算方法、量化验收标准（2026-12-04 关卡 18 已回填工期 20 人日 / 风险 / 降级方案）
 - [x] `bench_results.json` 接真实模型重跑过，能说清单次成本、p95、token 三个数的口径（2026-12-03，见 `bench_comparison.json` 与 `docs/04-评测与数据.md`）
 - [x] 语义缓存 + 模型分级路由落地，给出 before/after 表并标清 SSE 为主动取舍（2026-12-03）
 - [x] 云 API 与本地量化模型的**质量 / 延迟 / 成本三方对照**（关卡 16，2026-12-03 实测；本地 p95 4.13 s、严格成功率 38.2%、显存峰值 5.85 GiB、单卡约 0.61 req/s，见 `bench_local_comparison.json` 与 `DEPLOYMENT.md` 第 12 节）
 - [x] 一条命令启动：`docker compose up --build` / `start.bat` / `./start.sh`，五分钟演示脚本、断网与模型超时降级预演均已完成（关卡 15/17，2026-12-04，证据 `docs/assets/level17_fault_drill.json`）
 - [x] 同源托管的 Web 演示页：四步场景可点、审批前后 `run_id` 一致、轨迹按 `run_id` 可查（关卡 19）
 - [x] 可公网访问的 Demo 链接并替换 README 首屏（关卡 15，2026-12-03 已上线；公网实测 `/health`、首页 200、无口令 401、真实模型问答返回 `run_id`）
-- [ ] 需求边界、验收标准、变更控制写清楚，两个 STAR 故事按「约束 → 交付 → 成本 → 验收」讲（关卡 18）
-- [ ] 简历项目段把**约束条件写在最前面**，而不是只报指标
+- [x] 需求边界、验收标准、变更控制写清楚，两个 STAR 故事按「约束 → 交付 → 成本 → 验收」讲（关卡 18，2026-12-04，见 `docs/06-需求到交付.md`）
+- [x] 简历项目段把**约束条件写在最前面**，而不是只报指标（段落见 `docs/06-需求到交付.md` 第八节）
 
 关卡优先级、W1~W4 重排和 6 道必背场景题见 `PLAN.md` 第零节。
 大厂口径里的「Plan-and-Execute 深度对比」「分层记忆」在中小厂可以降为口述，别投错时间。
